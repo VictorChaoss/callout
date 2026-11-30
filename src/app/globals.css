@@ -1,0 +1,149 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #07080a;
+  --surface-elevated: #0d1014;
+  --text: #f5f7f6;
+  --text-muted: #8a949e;
+  --text-dim: #525b66;
+  --border: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --accent: #14f195;
+  --accent-dim: rgba(20, 241, 149, 0.12);
+  --accent-border: rgba(20, 241, 149, 0.35);
+
+  --font-display: "Syne", "Inter", -apple-system, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
+  min-height: 100vh;
+}
+
+.font-display {
+  font-family: var(--font-display) !important;
+}
+
+.font-mono {
+  font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Architectural 1px button styles (Maxi / New TEK) */
+.arch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 9px 16px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  border-radius: 2px;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.arch-btn:hover {
+  border-color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.arch-btn-accent {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #000000;
+  font-weight: 700;
+}
+.arch-btn-accent:hover {
+  background: #3ff5a8;
+  border-color: #3ff5a8;
+  color: #000000;
+}
+
+/* Minimal scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #000000;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+/* Solana Wallet Adapter — crisp 1px architectural style */
+.wallet-adapter-button-trigger {
+  background: transparent !important;
+  color: #f5f7f6 !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  font-family: var(--font-mono) !important;
+  font-weight: 600 !important;
+  font-size: 11px !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  border-radius: 2px !important;
+  line-height: 1 !important;
+  transition: all 0.14s ease !important;
+}
+.wallet-adapter-button-trigger:hover {
+  border-color: #14f195 !important;
+  color: #14f195 !important;
+  background: rgba(20, 241, 149, 0.06) !important;
+}
+
+/* Subtle architectural entrance */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+main > div {
+  animation: fadeUp 0.24s ease-out both;
+}
+
+/* Prevent iOS Safari zoom on input focus */
+@media (max-width: 640px) {
+  input[type="text"],
+  input[type="number"],
+  input[type="url"],
+  textarea {
+    font-size: 16px !important;
+  }
+}
