@@ -292,13 +292,20 @@ async function checkAndSettleRound(): Promise<void> {
   );
 
   const result = await settleCurrentRound();
-  if (result.totalBuybackSol > 0.005) {
+  if (
+    process.env.AUTO_BUYBACK_ENABLED === "true" &&
+    result.totalBuybackSol > 0.005
+  ) {
     await executeCalloutBuybackOnChain(result.totalBuybackSol).catch((e) =>
       console.error("[worker] Jupiter buyback error:", e)
     );
+  } else if (result.totalBuybackSol > 0) {
+    console.log(
+      `[worker] Auto-buyback paused (manual mode). ${result.totalBuybackSol} SOL held safely in vault.`
+    );
   }
   console.log(
-    `[worker] Round #${result.roundSettled} settled. Buyback SOL: ${result.totalBuybackSol}`
+    `[worker] Round #${result.roundSettled} settled. Buyback SOL queued: ${result.totalBuybackSol}`
   );
 }
 

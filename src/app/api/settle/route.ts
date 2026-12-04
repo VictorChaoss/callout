@@ -23,7 +23,10 @@ export async function POST(req: Request) {
     const result = await settleCurrentRound();
 
     let buybackTx: string | null = null;
-    if (result.totalBuybackSol > 0.005) {
+    if (
+      process.env.AUTO_BUYBACK_ENABLED === "true" &&
+      result.totalBuybackSol > 0.005
+    ) {
       const bb = await executeCalloutBuybackOnChain(result.totalBuybackSol).catch(
         () => null
       );
