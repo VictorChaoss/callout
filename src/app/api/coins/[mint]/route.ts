@@ -1,30 +1,18 @@
 import { NextResponse } from "next/server";
-import { getStore, simulateCoinPump } from "@/lib/store";
-import { calculateRoundDistribution } from "@/lib/pump/fees-engine";
+import { getCoinDetail, simulatePump } from "@/lib/db/repository";
 
 export async function GET(
   _req: Request,
   context: { params: Promise<{ mint: string }> }
 ) {
   const { mint } = await context.params;
-  const store = getStore();
-  const coin = store.coins.find((c) => c.mint === mint);
+  const detail = await getCoinDetail(mint);
 
-  if (!coin) {
+  if (!detail) {
     return NextResponse.json({ error: "Coin not found" }, { status: 404 });
   }
 
-  const callouts = store.callouts
-    .filter((c) => c.mint === mint)
-    .sort((a, b) => b.weightScore - a.weightScore || b.currentMultiple - a.currentMultiple);
-
-  const distribution = calculateRoundDistribution(coin, callouts);
-
-  return NextResponse.json({
-    coin,
-    callouts,
-    distribution,
-  });
+  return NextResponse.json(detail);
 }
 
 export async function POST(
@@ -35,16 +23,10 @@ export async function POST(
   const body = await req.json().catch(() => ({}));
   const multiplier = Number(body?.multiplier ?? 1.35);
 
-  const coin = simulateCoinPump(mint, multiplier);
-  if (!coin) {
+  const detail = await simulatePump(mint, multiplier);
+  if (!detail) {
     return NextResponse.json({ error: "Coin not found" }, { status: 404 });
   }
 
-  const store = getStore();
-  const callouts = store.callouts
-    .filter((c) => c.mint === mint)
-    .sort((a, b) => b.weightScore - a.weightScore || b.currentMultiple - a.currentMultiple);
-  const distribution = calculateRoundDistribution(coin, callouts);
-
-  return NextResponse.json({ coin, callouts, distribution });
+  return NextResponse.json(detail);
 }

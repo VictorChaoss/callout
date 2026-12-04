@@ -1,32 +1,14 @@
 import { NextResponse } from "next/server";
-import { claimCallerRewards, getStore } from "@/lib/store";
+import { getWalletClaims, markRewardsClaimed } from "@/lib/db/repository";
 import { DEMO_CALLER_WALLET } from "@/lib/pump/constants";
+import { loadVaultAuthority, verifyWalletSignature } from "@/lib/solana/connection";
+import { sendSolFromVault } from "@/lib/solana/settlement-executor";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const wallet = searchParams.get("wallet") || DEMO_CALLER_WALLET;
-  const store = getStore();
-
-  const walletCallouts = store.callouts.filter((c) => c.callerWallet === wallet);
-  const claimableSol = Number(
-    walletCallouts
-      .filter((c) => !c.claimed && c.estimatedPayoutSol > 0)
-      .reduce((sum, c) => sum + c.estimatedPayoutSol, 0)
-      .toFixed(4)
-  );
-  const claimedSol = Number(
-    walletCallouts
-      .filter((c) => c.claimed)
-      .reduce((sum, c) => sum + c.claimedSol, 0)
-      .toFixed(4)
-  );
-
-  return NextResponse.json({
-    wallet,
-    claimableSol,
-    claimedSol,
-    callouts: walletCallouts,
-  });
+  const result = await getWalletClaims(wallet);
+  return NextResponse.json(result);
 }
 
 export async function POST(req: Request) {
@@ -35,9 +17,43 @@ export async function POST(req: Request) {
     const wallet = String(body?.wallet || DEMO_CALLER_WALLET);
     const calloutId = body?.calloutId ? String(body.calloutId) : undefined;
 
-    const result = claimCallerRewards(wallet, calloutId);
+    // When live Vault Authority is configured on mainnet, require Ed25519 wallet signature proof
+    const liveVault = loadVaultAuthority();
+    if (liveVault) {
+      const signatureBase58 = String(body?.signature ?? "");
+      const message = String(body?.message ?? "");
+      const valid = verifyWalletSignature({
+        walletAddress: wallet,
+        message,
+        signatureBase58,
+      });
+      if (!valid) {
+        return NextResponse.json(
+          { error: "Invalid wallet signature for mainnet SOL claim" },
+          { status: 401 }
+        );
+      }
+    }
+
+    const preview = await getWalletClaims(wallet);
+    const targetSol = calloutId
+      ? preview.callouts.find((c) => c.id === calloutId && !c.claimed)
+          ?.estimatedPayoutSol ?? 0
+      : preview.claimableSol;
+
+    if (targetSol <= 0) {
+      return NextResponse.json(
+        { claimedTotalSol: 0, claimedIds: [], txSignature: "" },
+        { status: 200 }
+      );
+    }
+
+    // Broadcast real SOL transfer from Escrow Vault (or clean sim signature if vault not set)
+    const { signature } = await sendSolFromVault(wallet, targetSol);
+    const result = await markRewardsClaimed(wallet, calloutId, signature);
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Failed to process claim" }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to process claim";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

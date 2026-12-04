@@ -1,31 +1,14 @@
 import { NextResponse } from "next/server";
-import { addLaunchedCoin, getStore } from "@/lib/store";
-import { calculateRoundDistribution } from "@/lib/pump/fees-engine";
+import { createCoinRecord, listCoins } from "@/lib/db/repository";
 
 export async function GET() {
-  const store = getStore();
-  const coinsWithStats = store.coins.map((coin) => {
-    const coinCallouts = store.callouts.filter((c) => c.mint === coin.mint);
-    const dist = calculateRoundDistribution(coin, coinCallouts);
-    const topMultiple = coinCallouts.reduce(
-      (max, c) => Math.max(max, c.currentMultiple),
-      0
-    );
-    return {
-      ...coin,
-      calloutsCount: coinCallouts.length,
-      qualified5xCount: dist.payouts.length,
-      payoutMode: dist.payoutMode,
-      requiredMultiple: dist.requiredMultiple,
-      topMultiple,
-    };
-  });
-
-  return NextResponse.json({
-    coins: coinsWithStats,
-    ticker: store.ticker,
-    currentRound: store.currentRound,
-  });
+  try {
+    const result = await listCoins();
+    return NextResponse.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to load coins";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
@@ -38,12 +21,16 @@ export async function POST(req: Request) {
       );
     }
 
-    const coin = addLaunchedCoin({
+    const coin = await createCoinRecord({
+      mint: body.mint ? String(body.mint) : undefined,
       name: String(body.name),
       ticker: String(body.ticker),
       description: String(body.description ?? ""),
       imageUrl: body.imageUrl ? String(body.imageUrl) : undefined,
       creatorWallet: String(body.creatorWallet ?? ""),
+      vaultAddress: body.vaultAddress ? String(body.vaultAddress) : undefined,
+      quotePair: (body.quotePair as "SOL" | "USDC" | "CUSTOM") ?? "SOL",
+      quoteMint: body.quoteMint ? String(body.quoteMint) : undefined,
       initialBuySol: Number(body.initialBuySol ?? 0),
       twitter: body.twitter ? String(body.twitter) : undefined,
       telegram: body.telegram ? String(body.telegram) : undefined,
@@ -51,7 +38,8 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ coin }, { status: 201 });
-  } catch {
-    return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Invalid request payload";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }
