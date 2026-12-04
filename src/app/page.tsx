@@ -97,7 +97,7 @@ export default function HomePage() {
               01 / PUMP.FUN NATIVE CALLOUT PROTOCOL
             </div>
             <h1 className="font-display mt-2.5 text-4xl font-extrabold leading-[0.96] tracking-[-0.02em] text-white sm:text-6xl">
-              CALL 5X.
+              CALL 2X+.
               <br />
               SPLIT THE DEV FEES.
             </h1>
@@ -105,9 +105,9 @@ export default function HomePage() {
               Coins launched through <span className="text-white">$CALLOUT</span> deploy
               directly to Pump.fun and{" "}
               <span className="text-white">split creator fees across everyone</span> who
-              calls a verified 5x+ (or 2x+ above $250K MC) every round. No qualifying
-              calls? Fees automatically buy back &amp; burn{" "}
-              <span className="text-[#14f195]">$CALLOUT</span>.
+              calls a verified <span className="text-[#14f195]">2x+</span> every round —
+              with <span className="text-white">2.5× boosts at 5x+</span> and{" "}
+              <span className="text-white">4× boosts at 10x+</span>.
             </p>
           </div>
 

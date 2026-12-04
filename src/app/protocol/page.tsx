@@ -30,31 +30,32 @@ const STEPS = [
 
 const TIERS = [
   {
-    tier: "EARLY TRENCHES",
-    condition: "COIN < $250K MC",
-    requirement: "5.0X+ (5M TWAP)",
-    outcome: "All verified 5x+ callers split the round’s creator fee pool.",
-  },
-  {
-    tier: "GRADUATED RUNNER",
-    condition: "COIN >= $250K MC",
-    requirement: "2.0X+ (5M TWAP)",
+    tier: "BASE PAYOUT",
+    condition: "2.0X – 4.99X (5M TWAP)",
+    requirement: "1.0× WEIGHT",
     outcome:
-      "Threshold automatically drops to 2x so callers stay incentivized on high-volume PumpSwap charts.",
+      "Unlocks the shared creator fee pool—so callers who help graduate a coin eat immediately.",
   },
   {
-    tier: "TOPPED-OUT WATERFALL",
-    condition: "ROUND ENDS WITH 0 5X CALLS",
-    requirement: "2.0X+ FALLBACK",
+    tier: "CONVICTION BOOST",
+    condition: "5.0X – 9.99X (5M TWAP)",
+    requirement: "2.5× WEIGHT",
     outcome:
-      "If a sub-$250K coin tops out below 5x, the fee pool waterfalls to verified 2x+ callers.",
+      "2.5× larger share of the round’s creator fee pool for catching real runners early.",
   },
   {
-    tier: "$CALLOUT FLYWHEEL SINK",
+    tier: "SNIPER TIER",
+    condition: "10.0X+ (5M TWAP)",
+    requirement: "4.0× WEIGHT",
+    outcome:
+      "Maximum 4× share multiplier (subject to the 25% max per-wallet equality cap).",
+  },
+  {
+    tier: "BELOW 2X",
     condition: "0 VERIFIED 2X+ CALLS",
-    requirement: "DEAD / FLAT CHART",
+    requirement: "TREASURY / SINK",
     outcome:
-      "Unclaimed fees route to the $CALLOUT treasury for $CALLOUT buybacks & burns.",
+      "Fees stay in the protocol vault for $CALLOUT buybacks & burns.",
   },
 ];
 

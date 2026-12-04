@@ -13,9 +13,14 @@ export const FEE_SPLIT = {
   PLATFORM_BPS: 1000, // 10% to platform treasury
 } as const;
 
-export const MIN_QUALIFYING_MULTIPLE = 5.0; // Standard minimum 5x under $250K MC
-export const HIGH_MC_THRESHOLD_USD = 250_000; // Above $250K MC, threshold automatically drops to 2.0x
-export const WATERFALL_MIN_MULTIPLE = 2.0; // If a coin tops out with no 5x calls, round fees waterfall to 2x+ callers
+export const MIN_QUALIFYING_MULTIPLE = 2.0; // 2x+ (5m TWAP) unlocks fee pool payouts
+export const HIGH_MC_THRESHOLD_USD = 250_000;
+export const WATERFALL_MIN_MULTIPLE = 2.0;
+export const PAYOUT_TIER_BOOSTS = {
+  BASE_2X: 1.0, // 2.0x - 4.99x
+  BOOST_5X: 2.5, // 5.0x - 9.99x
+  SNIPER_10X: 4.0, // 10.0x+
+} as const;
 export const TWAP_WINDOW_MINUTES = 5; // Must sustain multiple across 5m TWAP (anti-wick)
 export const ROUND_DURATION_HOURS = 6; // Settlement crank interval
 export const VANITY_SUFFIX = "call"; // Recognizable mint suffix on terminals

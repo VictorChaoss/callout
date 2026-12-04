@@ -1,9 +1,8 @@
 import {
   ANTI_ABUSE,
   FEE_SPLIT,
-  HIGH_MC_THRESHOLD_USD,
   MIN_QUALIFYING_MULTIPLE,
-  WATERFALL_MIN_MULTIPLE,
+  PAYOUT_TIER_BOOSTS,
 } from "./constants";
 import type { Coin, DisqualifyReason, NativeCallout } from "../types";
 
@@ -14,25 +13,32 @@ export type RoundPayoutMode =
   | "BUYBACK_CALLOUT";
 
 /**
- * Dynamic multiplier threshold:
- * - Coins >= $250K MC automatically drop to 2.0x so big PumpSwap runners stay incentivized.
- * - Coins < $250K MC target 5.0x primary (with 2.0x end-of-round waterfall if topped out).
+ * Option A: 2x+ (5m TWAP) unlocks payouts on every coin.
+ * Higher multiples earn tiered weight boosts:
+ *   - 2.0x – 4.99x -> 1.0x weight
+ *   - 5.0x – 9.99x -> 2.5x weight
+ *   - 10.0x+       -> 4.0x weight
  */
-export function getRequiredMultipleForCoin(marketCapUsd: number): number {
-  return marketCapUsd >= HIGH_MC_THRESHOLD_USD
-    ? WATERFALL_MIN_MULTIPLE
-    : MIN_QUALIFYING_MULTIPLE;
+export function getRequiredMultipleForCoin(_marketCapUsd?: number): number {
+  return MIN_QUALIFYING_MULTIPLE;
+}
+
+export function getTierBoostForMultiple(peakMultiple: number): number {
+  if (peakMultiple >= 10) return PAYOUT_TIER_BOOSTS.SNIPER_10X;
+  if (peakMultiple >= 5) return PAYOUT_TIER_BOOSTS.BOOST_5X;
+  if (peakMultiple >= 2) return PAYOUT_TIER_BOOSTS.BASE_2X;
+  return 0;
 }
 
 /**
  * Evaluates a native Pump.fun callout against:
  * 1. Anti-Abuse & Anti-Dump rules (No-Dump 15m, 5 calls/24h cap, >=10% hit-rate, >=$8K entry MC, >=25 unique buyers)
- * 2. 5-minute TWAP verification (anti-wick)
- * 3. Equality weighting: sqrt(PeakMultiple) * EarlyBonus * HitRateFactor (zero follower-count bias)
+ * 2. 5-minute TWAP verification (2.0x+ unlocks payout)
+ * 3. Tiered Equality Weighting: TierBoost(1x / 2.5x / 4x) * EarlyBonus * HitRateFactor
  */
 export function evaluateCalloutQualification(
   callout: NativeCallout,
-  coinMarketCapUsd?: number
+  _coinMarketCapUsd?: number
 ): {
   sustained5x: boolean;
   sustained2x: boolean;
@@ -44,16 +50,15 @@ export function evaluateCalloutQualification(
   disqualifiedReason: DisqualifyReason | null;
 } {
   const safeEntry = Math.max(callout.entryMc, 1000);
-  const effectiveMc = coinMarketCapUsd ?? callout.currentMc;
-  const requiredMultiple = getRequiredMultipleForCoin(effectiveMc);
+  const requiredMultiple = MIN_QUALIFYING_MULTIPLE;
 
   const currentMultiple = Number((callout.currentMc / safeEntry).toFixed(2));
   const peakMultiple = Number((callout.peakMc / safeEntry).toFixed(2));
   const twapMultiple = callout.twap5mMc / safeEntry;
 
-  const sustained5x = twapMultiple >= MIN_QUALIFYING_MULTIPLE;
-  const sustained2x = twapMultiple >= WATERFALL_MIN_MULTIPLE;
-  const sustainedPrimary = twapMultiple >= requiredMultiple;
+  const sustained5x = twapMultiple >= 5.0;
+  const sustained2x = twapMultiple >= MIN_QUALIFYING_MULTIPLE;
+  const sustainedPrimary = sustained2x;
 
   // --- Anti-Abuse & No-Dump Gates ---
   let disqualifiedReason: DisqualifyReason | null = null;
@@ -88,10 +93,9 @@ export function evaluateCalloutQualification(
     };
   }
 
-  // --- Equality Weighting (Zero follower-count bias) ---
-  // Uses sqrt(PeakMultiple) to compress whale/early gaps so all legit callers eat fairly
-  const sqrtMultiple = Math.sqrt(Math.max(1, peakMultiple));
-  const earlyBonus = Math.min(1.6, Math.max(1.0, 45_000 / safeEntry));
+  // --- Option A Tiered Equality Weighting (Zero follower-count bias) ---
+  const tierBoost = getTierBoostForMultiple(peakMultiple);
+  const earlyBonus = Math.min(1.5, Math.max(1.0, 45_000 / safeEntry));
   const hitRateFactor =
     callout.callerHitRate >= 0.4
       ? 1.5
@@ -100,7 +104,7 @@ export function evaluateCalloutQualification(
         : 0.5;
 
   const weightScore = Number(
-    (sqrtMultiple * earlyBonus * hitRateFactor).toFixed(3)
+    (tierBoost * earlyBonus * hitRateFactor).toFixed(3)
   );
 
   return {
@@ -117,15 +121,9 @@ export function evaluateCalloutQualification(
 
 /**
  * Splits a coin's accrued Pump.fun (bonding curve SOL) + PumpSwap (wSOL) creator fees:
- * - 10% -> Coin deployer
- * - 10% -> Platform treasury
- * - 80% -> Waterfall:
- *     1) Coins >= $250K MC: all verified 2x+ callers (HIGH_MC_2X)
- *     2) Coins < $250K MC: all verified 5x+ callers (PRIMARY_5X)
- *     3) If coin topped out with 0 5x callers: waterfalls to verified 2x+ callers (WATERFALL_2X)
- *     4) If 0 callers even hit 2x: sweeps 80% into $CALLOUT buyback & burn (BUYBACK_CALLOUT)
- * - Equality Cap: When >= 4 callers qualify, caps any single wallet at 25% of the caller pool
- *   and redistributes excess proportionally to the remaining callers.
+ * - All verified 2x+ callers split the caller fee pool, weighted by tier boost
+ *   (2x = 1x, 5x = 2.5x, 10x+ = 4x) with a 25% per-wallet equality cap when >= 4 qualify.
+ * - If 0 callers hit 2x+, fees route to the $CALLOUT treasury / buyback sink.
  */
 export function calculateRoundDistribution(
   coin: Coin,
@@ -140,7 +138,7 @@ export function calculateRoundDistribution(
   buybackSol: number;
   payouts: Array<{ calloutId: string; callerWallet: string; solAmount: number }>;
 } {
-  const requiredMultiple = getRequiredMultipleForCoin(coin.marketCap);
+  const requiredMultiple = MIN_QUALIFYING_MULTIPLE;
   const totalPoolSol = Number(
     (coin.bondingCurveFeesSol + coin.pumpSwapFeesSol).toFixed(4)
   );
@@ -152,32 +150,14 @@ export function calculateRoundDistribution(
     (totalPoolSol - devShareSol - platformShareSol).toFixed(4)
   );
 
-  const eligible = coinCallouts.filter(
+  const qualifying = coinCallouts.filter(
     (c) =>
       c.status !== "PAID" &&
       c.status !== "DISQUALIFIED" &&
       !c.disqualifiedReason &&
-      c.weightScore > 0
+      c.weightScore > 0 &&
+      c.twap5mMc / Math.max(c.entryMc, 1000) >= MIN_QUALIFYING_MULTIPLE
   );
-  const isHighMc = coin.marketCap >= HIGH_MC_THRESHOLD_USD;
-
-  let qualifying = isHighMc
-    ? eligible.filter(
-        (c) => c.twap5mMc / Math.max(c.entryMc, 1000) >= WATERFALL_MIN_MULTIPLE
-      )
-    : eligible.filter((c) => c.sustained5x);
-
-  let payoutMode: RoundPayoutMode = isHighMc ? "HIGH_MC_2X" : "PRIMARY_5X";
-
-  if (!isHighMc && qualifying.length === 0) {
-    const waterfall2x = eligible.filter(
-      (c) => c.twap5mMc / Math.max(c.entryMc, 1000) >= WATERFALL_MIN_MULTIPLE
-    );
-    if (waterfall2x.length > 0) {
-      qualifying = waterfall2x;
-      payoutMode = "WATERFALL_2X";
-    }
-  }
 
   if (qualifying.length === 0) {
     return {
@@ -192,7 +172,10 @@ export function calculateRoundDistribution(
     };
   }
 
-  // Compute shares with 25% per-wallet equality cap when >= 4 callers qualify
+  const has5x = qualifying.some((c) => c.sustained5x);
+  const payoutMode: RoundPayoutMode = has5x ? "PRIMARY_5X" : "WATERFALL_2X";
+
+  // 25% per-wallet equality cap when >= 4 callers qualify
   const applyCap = qualifying.length >= 4;
   const maxShare = callerPoolSol * ANTI_ABUSE.MAX_WALLET_SHARE_RATIO;
 
