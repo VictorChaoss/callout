@@ -51,9 +51,6 @@ export function Footer() {
           <Link href="/flywheel" className="transition hover:text-white">
             FLYWHEEL
           </Link>
-          <Link href="/brand" className="transition hover:text-white">
-            BRAND KIT
-          </Link>
           <Link href="/protocol" className="transition hover:text-white">
             HOW IT WORKS
           </Link>

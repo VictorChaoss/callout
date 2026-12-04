@@ -122,7 +122,7 @@ export default function ProtocolPage() {
           <ArrowLeft className="h-3 w-3" /> BACK TO BOUNTY INDEX
         </Link>
         <div className="mt-3 font-mono text-[11px] tracking-[0.12em] text-[#14f195] uppercase">
-          06 / TECHNICAL ARCHITECTURE &amp; PROTOCOL RULES
+          05 / TECHNICAL ARCHITECTURE &amp; PROTOCOL RULES
         </div>
         <h1 className="font-display mt-1 text-3xl font-extrabold tracking-[-0.02em] text-white sm:text-5xl">
           HOW $CALLOUT WORKS

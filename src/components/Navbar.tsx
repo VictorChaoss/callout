@@ -23,8 +23,7 @@ export function Navbar() {
     { href: "/launch", index: "02", label: "LAUNCH" },
     { href: "/claim", index: "03", label: "CLAIM" },
     { href: "/flywheel", index: "04", label: "FLYWHEEL" },
-    { href: "/brand", index: "05", label: "BRAND" },
-    { href: "/protocol", index: "06", label: "HOW IT WORKS" },
+    { href: "/protocol", index: "05", label: "HOW IT WORKS" },
   ];
 
   const copyPlatformCa = () => {
