@@ -2,15 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
 import { formatCountdown, formatMc, formatSol, shortAddr, timeAgo } from "@/lib/format";
 import type { FlywheelStats } from "@/lib/types";
 
 export default function FlywheelPage() {
   const [stats, setStats] = useState<FlywheelStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [settling, setSettling] = useState(false);
-  const [settleMsg, setSettleMsg] = useState("");
   const [countdown, setCountdown] = useState("--:--:--");
 
   const load = useCallback(async () => {
@@ -33,23 +30,6 @@ export default function FlywheelPage() {
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [stats?.nextSettlementAt]);
-
-  const triggerSettlement = async () => {
-    setSettling(true);
-    setSettleMsg("");
-    try {
-      const res = await fetch("/api/settle", { method: "POST" });
-      const json = await res.json();
-      setSettleMsg(
-        `ROUND #${json.roundSettled} SETTLED · SWEPT ${formatSol(
-          json.totalBuybackSol
-        )} FROM ${json.buybacksExecuted.length} NON-2X COIN(S) → $CALLOUT BURNED.`
-      );
-      await load();
-    } finally {
-      setSettling(false);
-    }
-  };
 
   if (loading || !stats) {
     return (
@@ -76,21 +56,10 @@ export default function FlywheelPage() {
           </p>
         </div>
 
-        <button
-          onClick={triggerSettlement}
-          disabled={settling}
-          className="arch-btn arch-btn-accent"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${settling ? "animate-spin" : ""}`} />
-          {settling ? "SETTLING ROUND..." : "SIMULATE ROUND SWEEP"}
-        </button>
-      </div>
-
-      {settleMsg && (
-        <div className="border border-[#14f195]/40 bg-[#14f195]/10 px-5 py-3.5 font-mono text-xs font-bold text-[#14f195]">
-          {settleMsg}
+        <div className="border border-white/[0.14] bg-[#07080a] px-4 py-2 font-mono text-[10px] font-semibold tracking-[0.1em] text-[#8a949e]">
+          BUYBACKS: <span className="text-[#14f195]">MANUAL TREASURY CONTROL</span>
         </div>
-      )}
+      </div>
 
       {/* 4-Cell Institutional Flywheel Strip */}
       <div className="grid grid-cols-2 border border-white/[0.11] bg-[#07080a] lg:grid-cols-4">

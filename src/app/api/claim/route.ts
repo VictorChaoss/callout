@@ -6,7 +6,15 @@ import { sendSolFromVault } from "@/lib/solana/settlement-executor";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const wallet = searchParams.get("wallet") || DEMO_CALLER_WALLET;
+  const wallet = searchParams.get("wallet")?.trim();
+  if (!wallet) {
+    return NextResponse.json({
+      wallet: "",
+      claimableSol: 0,
+      claimedSol: 0,
+      callouts: [],
+    });
+  }
   const result = await getWalletClaims(wallet);
   return NextResponse.json(result);
 }
@@ -14,7 +22,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const wallet = String(body?.wallet || DEMO_CALLER_WALLET);
+    const wallet = String(body?.wallet || "").trim();
+    if (!wallet) {
+      return NextResponse.json({ error: "Wallet is required" }, { status: 400 });
+    }
     const calloutId = body?.calloutId ? String(body.calloutId) : undefined;
 
     // When live Vault Authority is configured on mainnet, require Ed25519 wallet signature proof

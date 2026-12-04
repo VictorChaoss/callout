@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Check, Copy } from "lucide-react";
-import { useActiveWallet } from "./WalletContextProvider";
 import { HowItWorksModal } from "./HowItWorksModal";
 import { PLATFORM_TOKEN } from "@/lib/pump/constants";
 import { shortAddr } from "@/lib/format";
@@ -18,7 +17,6 @@ const WalletMultiButton = dynamic(
 
 export function Navbar() {
   const pathname = usePathname();
-  const { demoMode, setDemoMode, activeHandle } = useActiveWallet();
   const [howOpen, setHowOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -79,7 +77,7 @@ export function Navbar() {
             </button>
           </nav>
 
-          {/* Right HUD Actions (Maxi-style CA copy + Demo + Wallet) */}
+          {/* Right HUD Actions */}
           <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={copyPlatformCa}
@@ -91,18 +89,6 @@ export function Navbar() {
               <span className="text-[#14f195]">
                 {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
               </span>
-            </button>
-
-            <button
-              onClick={() => setDemoMode(!demoMode)}
-              title="Toggle demo caller wallet (@trench_god)"
-              className={`hidden h-8 items-center gap-1.5 rounded-[2px] border px-2.5 font-mono text-[10px] font-semibold tracking-[0.08em] uppercase transition sm:inline-flex ${
-                demoMode
-                  ? "border-[#14f195]/40 bg-[#14f195]/10 text-[#14f195]"
-                  : "border-white/[0.14] text-[#8a949e] hover:text-white"
-              }`}
-            >
-              {demoMode ? activeHandle : "DEMO"}
             </button>
 
             <WalletMultiButton />

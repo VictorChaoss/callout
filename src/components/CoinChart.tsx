@@ -120,28 +120,8 @@ export function CoinChart({
           <span className="text-[10px] text-[#525b66]">{activePoint.label}</span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="hidden font-mono text-[10px] text-[#8a949e] sm:inline">
-            DEMO CONTROLS:
-          </span>
-          {onSimulatePump && (
-            <>
-              <button
-                type="button"
-                onClick={() => onSimulatePump(1.35)}
-                className="border border-[#14f195]/40 bg-[#14f195]/10 px-2.5 py-1 font-mono text-[10px] font-bold text-[#14f195] transition hover:bg-[#14f195]/20"
-              >
-                +35% CANDLE
-              </button>
-              <button
-                type="button"
-                onClick={() => onSimulatePump(2.0)}
-                className="border border-white/[0.18] bg-black px-2.5 py-1 font-mono text-[10px] font-bold text-white transition hover:border-[#14f195] hover:text-[#14f195]"
-              >
-                2X SEND
-              </button>
-            </>
-          )}
+        <div className="font-mono text-[10px] tracking-[0.08em] text-[#8a949e]">
+          ACTIVE TIER: {requiredMultiple}X MINIMUM
         </div>
       </div>
 
