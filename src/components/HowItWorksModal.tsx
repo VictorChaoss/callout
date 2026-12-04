@@ -14,13 +14,13 @@ export function HowItWorksModal({ open, onClose }: Props) {
   const rules = [
     {
       num: "01",
-      title: "PUMP.FUN NATIVE DEPLOY + 80 / 10 / 10 VAULT",
-      desc: "Coins deploy directly to Pump.fun with a ...call mint. Creator fees (bonding curve SOL + PumpSwap wSOL) split 80% callers, 10% dev, 10% platform every 6h.",
+      title: "PUMP.FUN NATIVE DEPLOY + SHARED CALLER VAULT",
+      desc: "Coins deploy directly to Pump.fun (SOL, USDC, or Custom pairs). Accrued creator fees from the bonding curve and PumpSwap go into a shared vault split across verified callers every 6h.",
     },
     {
       num: "02",
       title: "DYNAMIC 5X / 2X TIERS + WATERFALL → $CALLOUT BURN",
-      desc: "Under $250K MC: 5x+ primary tier. Above $250K MC: drops to 2x+ so big PumpSwap runners stay incentivized. If a coin tops out with zero 5x calls, fees waterfall to 2x+ callers. Zero 2x calls? 80% buys & burns $CALLOUT.",
+      desc: "Under $250K MC: verified 5x+ callers split the fee pool. Above $250K MC: drops to 2x+ so big PumpSwap runners stay active. If a coin tops out with zero 5x calls, fees waterfall to 2x+ callers. Zero 2x calls? Fees buy & burn $CALLOUT.",
     },
     {
       num: "03",

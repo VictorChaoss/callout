@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Share2 } from "lucide-react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import bs58 from "bs58";
 import { useActiveWallet } from "@/components/WalletContextProvider";
 import { formatMc, formatSol, shortAddr } from "@/lib/format";
 import type { NativeCallout } from "@/lib/types";
@@ -16,6 +18,7 @@ interface ClaimResponse {
 
 export default function ClaimPage() {
   const { activeWallet, activeHandle, demoMode } = useActiveWallet();
+  const { signMessage, connected } = useWallet();
   const [data, setData] = useState<ClaimResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
@@ -52,12 +55,25 @@ export default function ClaimPage() {
     setClaiming(true);
     setBanner("");
     try {
+      let message: string | undefined;
+      let signature: string | undefined;
+
+      if (connected && signMessage) {
+        message = `CLAIM $CALLOUT REWARDS\nWallet: ${activeWallet}\nTimestamp: ${Date.now()}`;
+        const sigBytes = await signMessage(new TextEncoder().encode(message));
+        signature = bs58.encode(sigBytes);
+      }
+
       const res = await fetch("/api/claim", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wallet: activeWallet, calloutId }),
+        body: JSON.stringify({ wallet: activeWallet, calloutId, message, signature }),
       });
       const result = await res.json();
+      if (!res.ok) {
+        setBanner(result.error || "CLAIM FAILED");
+        return;
+      }
       if (result.claimedTotalSol > 0) {
         setBanner(
           `CLAIMED ${formatSol(result.claimedTotalSol)} · TX ${shortAddr(
@@ -67,6 +83,8 @@ export default function ClaimPage() {
         );
         await loadClaims();
       }
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "CLAIM CANCELLED");
     } finally {
       setClaiming(false);
     }
@@ -76,7 +94,7 @@ export default function ClaimPage() {
     const sol = c.claimed ? c.claimedSol : c.estimatedPayoutSol;
     const text = `just got paid ${formatSol(sol)} in pump.fun dev fees for calling $${
       c.coinTicker
-    } at ${formatMc(c.entryMc)} (${c.peakMultiple}x) on $CALLOUT.\n\nno KOL upfronts. just call winners on pump.fun & take 80% of fees.`;
+    } at ${formatMc(c.entryMc)} (${c.peakMultiple}x) on $CALLOUT.\n\nno KOL upfronts. just call winners on pump.fun & split the dev fees.`;
     navigator.clipboard.writeText(text);
     setCopiedTweet(true);
     setTimeout(() => setCopiedTweet(false), 1800);
@@ -113,7 +131,7 @@ export default function ClaimPage() {
             CONNECT YOUR SOLANA WALLET TO INSPECT CLAIMABLE SOL
           </p>
           <p className="mt-2 font-mono text-[11px] text-[#8a949e]">
-            OR TOGGLE DEMO IN THE HEADER TO PREVIEW AN ACTIVE CALLER.
+            EVERY VERIFIED 5X+ (OR 2X+ ABOVE $250K MC) NATIVE PUMP.FUN CALLOUT SPLITS THE FEE POOL.
           </p>
         </div>
       ) : loading ? (
@@ -127,7 +145,7 @@ export default function ClaimPage() {
             <div className="flex flex-col justify-between border border-white/[0.11] bg-[#07080a] p-7 lg:col-span-7">
               <div>
                 <div className="font-mono text-[10px] tracking-[0.12em] text-[#8a949e] uppercase">
-                  AVAILABLE TO CLAIM (80% CALLER SHARE)
+                  AVAILABLE TO CLAIM (SHARED CALLER POOL)
                 </div>
                 <div className="mt-2 font-mono text-5xl font-bold tracking-tight text-[#14f195]">
                   {formatSol(data?.claimableSol ?? 0)}

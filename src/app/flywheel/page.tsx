@@ -71,7 +71,7 @@ export default function FlywheelPage() {
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-[#8a949e]">
             Coins that finish a 6h round without any verified 2x+ callouts automatically
-            sweep 80% of their accrued Pump.fun &amp; PumpSwap creator fees into buying
+            sweep their accrued Pump.fun &amp; PumpSwap creator fee pool into buying
             back and burning <span className="text-white">$CALLOUT</span>.
           </p>
         </div>

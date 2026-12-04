@@ -34,7 +34,7 @@ export function Footer() {
             </span>
           </div>
           <p className="font-mono text-[10px] tracking-[0.06em] text-[#525b66]">
-            80% CALLERS · 10% DEV · 10% PLATFORM · 5M TWAP · 15M NO-DUMP GUARD
+            SHARED CALLER FEE POOL · 5M TWAP · 15M NO-DUMP GUARD · $CALLOUT BURN
           </p>
         </div>
 

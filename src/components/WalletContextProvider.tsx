@@ -16,16 +16,16 @@ interface DemoWalletContextValue {
 }
 
 const DemoWalletContext = createContext<DemoWalletContextValue>({
-  demoMode: true,
+  demoMode: false,
   setDemoMode: () => {},
-  activeWallet: DEMO_CALLER_WALLET,
-  activeHandle: DEMO_CALLER_HANDLE,
-  isConnected: true,
+  activeWallet: "",
+  activeHandle: "",
+  isConnected: false,
 });
 
 function ActiveWalletBridge({ children }: { children: React.ReactNode }) {
   const { publicKey, connected } = useWallet();
-  const [demoMode, setDemoMode] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
 
   const value = useMemo<DemoWalletContextValue>(() => {
     if (connected && publicKey) {

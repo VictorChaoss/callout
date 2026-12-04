@@ -99,14 +99,15 @@ export default function HomePage() {
             <h1 className="font-display mt-2.5 text-4xl font-extrabold leading-[0.96] tracking-[-0.02em] text-white sm:text-6xl">
               CALL 5X.
               <br />
-              TAKE 80% OF FEES.
+              SPLIT THE DEV FEES.
             </h1>
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#8a949e]">
               Coins launched through <span className="text-white">$CALLOUT</span> deploy
-              directly to Pump.fun and route{" "}
-              <span className="text-white">80% of creator fees</span> to verified 5x+
-              native callers every round. No 5x calls? Fees automatically buy back &amp;
-              burn <span className="text-[#14f195]">$CALLOUT</span>.
+              directly to Pump.fun and{" "}
+              <span className="text-white">split creator fees across everyone</span> who
+              calls a verified 5x+ (or 2x+ above $250K MC) every round. No qualifying
+              calls? Fees automatically buy back &amp; burn{" "}
+              <span className="text-[#14f195]">$CALLOUT</span>.
             </p>
           </div>
 
@@ -213,7 +214,7 @@ export default function HomePage() {
                 <th className="px-4 py-3 font-medium">SPECIMEN / CA</th>
                 <th className="px-4 py-3 font-medium">PHASE</th>
                 <th className="px-4 py-3 text-right font-medium">MARKET CAP</th>
-                <th className="px-4 py-3 text-right font-medium">80% CALLER VAULT</th>
+                <th className="px-4 py-3 text-right font-medium">CALLER VAULT</th>
                 <th className="px-4 py-3 text-right font-medium">5X STATUS</th>
                 <th className="px-4 py-3 text-right font-medium">ACTION</th>
               </tr>
@@ -464,7 +465,7 @@ export default function HomePage() {
           <div className="border-t border-white/[0.11] p-5">
             <div className="flex items-center justify-between font-mono text-[11px]">
               <span className="text-[#8a949e]">FEE ARCHITECTURE</span>
-              <span className="text-white">80% CALLERS · 10% DEV · 10% PAD</span>
+              <span className="text-white">SHARED CALLER POOL · 2X FALLBACK · BURN</span>
             </div>
           </div>
         </div>

@@ -188,7 +188,7 @@ export default function CoinDetailPage() {
 
         <div className="border-b border-white/[0.11] p-5 lg:border-b-0 lg:border-r">
           <div className="font-mono text-[10px] tracking-[0.11em] text-[#8a949e] uppercase">
-            {isPaying ? "80% CALLER VAULT" : "80% → $CALLOUT BURN"}
+            {isPaying ? "SHARED CALLER VAULT" : "SWEEPS → $CALLOUT BURN"}
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[#14f195]">
             {formatSol(isPaying ? distribution.callerPoolSol : distribution.buybackSol)}

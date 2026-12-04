@@ -4,6 +4,9 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, SlidersHorizontal, Upload } from "lucide-react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import bs58 from "bs58";
 import { useActiveWallet } from "@/components/WalletContextProvider";
 import { PLATFORM_TOKEN } from "@/lib/pump/constants";
 
@@ -12,6 +15,8 @@ type LiquidityPair = "SOL" | "USDC" | "CUSTOM";
 export default function LaunchPage() {
   const router = useRouter();
   const { activeWallet } = useActiveWallet();
+  const { connection } = useConnection();
+  const { signTransaction, connected } = useWallet();
 
   const [name, setName] = useState("");
   const [ticker, setTicker] = useState("");
@@ -27,6 +32,7 @@ export default function LaunchPage() {
   const [showSocials, setShowSocials] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -52,6 +58,12 @@ export default function LaunchPage() {
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setStatusMsg("");
+
+    if (!activeWallet) {
+      setError("CONNECT YOUR SOLANA WALLET FIRST.");
+      return;
+    }
     if (!name.trim() || !ticker.trim()) {
       setError("COIN NAME AND TICKER ARE REQUIRED.");
       return;
@@ -63,14 +75,72 @@ export default function LaunchPage() {
 
     setSubmitting(true);
     try {
+      let mint: string | undefined;
+      let vaultAddress: string | undefined;
+
+      // If real Phantom/Solflare wallet is connected, prepare & sign real Pump.fun tx
+      if (connected && signTransaction) {
+        setStatusMsg("UPLOADING METADATA TO PUMP.FUN IPFS...");
+        const prepRes = await fetch("/api/launch/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            creatorWallet: activeWallet,
+            name,
+            ticker,
+            description,
+            imageUrl: activeImage || undefined,
+            liquidityPair,
+            customQuoteMint: liquidityPair === "CUSTOM" ? customPairMint : undefined,
+            initialBuySol: Math.max(0, parseFloat(initialBuySol) || 0),
+            twitter,
+            telegram,
+            website,
+          }),
+        });
+        const prep = await prepRes.json();
+        if (!prepRes.ok) {
+          throw new Error(prep.error || "FAILED TO PREPARE PUMP.FUN TX");
+        }
+
+        mint = prep.mint;
+        vaultAddress = prep.vaultAddress;
+
+        if (prep.serializedTransactionBase64 && prep.mintSecretBase58) {
+          setStatusMsg("AWAITING WALLET SIGNATURE...");
+          const txBytes = Uint8Array.from(
+            atob(prep.serializedTransactionBase64),
+            (c) => c.charCodeAt(0)
+          );
+          const tx = VersionedTransaction.deserialize(txBytes);
+          const mintKeypair = Keypair.fromSecretKey(
+            bs58.decode(prep.mintSecretBase58)
+          );
+          tx.sign([mintKeypair]);
+          const signedTx = await signTransaction(tx);
+
+          setStatusMsg("BROADCASTING TO SOLANA MAINNET...");
+          const sig = await connection.sendRawTransaction(signedTx.serialize(), {
+            skipPreflight: false,
+            maxRetries: 3,
+          });
+          await connection.confirmTransaction(sig, "confirmed");
+        }
+      }
+
+      setStatusMsg("REGISTERING COIN IN $CALLOUT INDEX...");
       const res = await fetch("/api/coins", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mint,
+          vaultAddress,
           name,
           ticker,
           description,
           imageUrl: activeImage || undefined,
+          quotePair: liquidityPair,
+          quoteMint: liquidityPair === "CUSTOM" ? customPairMint : undefined,
           initialBuySol: Math.max(0, parseFloat(initialBuySol) || 0),
           creatorWallet: activeWallet,
           twitter,
@@ -80,14 +150,17 @@ export default function LaunchPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "FAILED TO DEPLOY COIN");
+        setError(data.error || "FAILED TO REGISTER COIN");
         return;
       }
       router.push(`/coin/${data.coin.mint}`);
-    } catch {
-      setError("NETWORK ERROR WHILE LAUNCHING COIN");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "NETWORK ERROR WHILE LAUNCHING COIN"
+      );
     } finally {
       setSubmitting(false);
+      setStatusMsg("");
     }
   };
 
@@ -342,12 +415,12 @@ export default function LaunchPage() {
           disabled={submitting}
           className="arch-btn arch-btn-accent w-full py-3.5"
         >
-          {submitting ? "CREATING COIN..." : "CREATE COIN ON PUMP.FUN"}
+          {submitting ? statusMsg || "CREATING COIN..." : "CREATE COIN ON PUMP.FUN"}
           <ArrowUpRight className="h-3.5 w-3.5" />
         </button>
 
         <div className="border-t border-white/[0.08] pt-3 text-center font-mono text-[10px] tracking-[0.06em] text-[#8a949e]">
-          80% CALLERS · 10% DEV · 10% PLATFORM · AUTO $CALLOUT FLYWHEEL
+          CREATOR FEES SPLIT ACROSS ALL VERIFIED CALLERS · AUTO $CALLOUT FLYWHEEL
         </div>
       </form>
     </div>
