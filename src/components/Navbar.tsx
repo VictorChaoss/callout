@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Check, Copy } from "lucide-react";
-import { HowItWorksModal } from "./HowItWorksModal";
 import { PLATFORM_TOKEN } from "@/lib/pump/constants";
 import { shortAddr } from "@/lib/format";
 
@@ -17,7 +16,6 @@ const WalletMultiButton = dynamic(
 
 export function Navbar() {
   const pathname = usePathname();
-  const [howOpen, setHowOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const navLinks = [
@@ -26,6 +24,7 @@ export function Navbar() {
     { href: "/claim", index: "03", label: "CLAIM" },
     { href: "/flywheel", index: "04", label: "FLYWHEEL" },
     { href: "/brand", index: "05", label: "BRAND" },
+    { href: "/protocol", index: "06", label: "HOW IT WORKS" },
   ];
 
   const copyPlatformCa = () => {
@@ -69,12 +68,6 @@ export function Navbar() {
                 </Link>
               );
             })}
-            <button
-              onClick={() => setHowOpen(true)}
-              className="font-mono text-[11px] font-medium tracking-[0.09em] text-[#8a949e] transition hover:text-white"
-            >
-              06 / RULES
-            </button>
           </nav>
 
           {/* Right HUD Actions */}
@@ -108,19 +101,11 @@ export function Navbar() {
                 active ? "text-[#14f195]" : "text-[#8a949e]"
               }`}
             >
-              {link.label}
+              {link.label === "HOW IT WORKS" ? "DOCS" : link.label}
             </Link>
           );
         })}
-        <button
-          onClick={() => setHowOpen(true)}
-          className="font-mono text-[10px] font-semibold tracking-[0.06em] text-[#8a949e] hover:text-white"
-        >
-          RULES
-        </button>
       </div>
-
-      <HowItWorksModal open={howOpen} onClose={() => setHowOpen(false)} />
     </>
   );
 }
