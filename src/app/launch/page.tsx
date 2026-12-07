@@ -189,7 +189,9 @@ export default function LaunchPage() {
         );
       }
 
-      router.push(`/coin/${prep.mint}`);
+      setStatusMsg("LIVE ON PUMP.FUN! OPENING COIN PAGE...");
+      window.location.assign(`/coin/${prep.mint}`);
+      return;
     } catch (err) {
       // Clean up pre-registered metadata row if user cancelled or tx failed
       if (preparedMint && publicKey) {

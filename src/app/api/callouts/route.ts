@@ -15,5 +15,12 @@ export async function GET(req: Request) {
   }
 
   const callouts = await listAllCallouts();
-  return NextResponse.json({ callouts, syncedCount });
+  return NextResponse.json(
+    { callouts, syncedCount },
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=5, stale-while-revalidate=30",
+      },
+    }
+  );
 }

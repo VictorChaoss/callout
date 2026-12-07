@@ -33,14 +33,18 @@ export interface CoinListItem extends Coin {
 // Row Mappers (Postgres snake_case -> App camelCase)
 // ============================================================================
 
+const COIN_LIGHT_COLUMNS =
+  "mint, name, ticker, description, creator_wallet, vault_address, phase, bonding_curve_progress, market_cap, price_usd, volume_24h, holders, bonding_curve_fees_sol, pumpswap_fees_sol, lifetime_fees_paid_sol, round_number, round_ends_at, created_at, twitter, telegram, website";
+
 function mapCoinRow(row: Record<string, unknown>): Coin {
   const mint = String(row.mint);
   const bcFees = Number(row.bonding_curve_fees_sol ?? 0);
   const psFees = Number(row.pumpswap_fees_sol ?? 0);
-  const rawImage = String(row.image_url ?? "");
-  const imageUrl = rawImage.startsWith("data:")
-    ? `/api/metadata/${mint}/image`
-    : rawImage;
+  const rawImage = row.image_url ? String(row.image_url) : "";
+  const imageUrl =
+    !rawImage || rawImage.startsWith("data:")
+      ? `/api/metadata/${mint}/image`
+      : rawImage;
   return {
     mint,
     name: String(row.name),
@@ -146,7 +150,11 @@ export async function listCoins(): Promise<{
 
   const [{ data: coinRows }, { data: calloutRows }, { data: stateRow }] =
     await Promise.all([
-      sb.from("coins").select("*").order("created_at", { ascending: false }).limit(100),
+      sb
+        .from("coins")
+        .select(COIN_LIGHT_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(100),
       sb.from("callouts").select("*").order("created_at", { ascending: false }).limit(500),
       sb.from("protocol_state").select("*").eq("id", 1).single(),
     ]);
@@ -201,7 +209,7 @@ export async function getCoinDetail(mint: string): Promise<{
   }
 
   const [{ data: coinRow }, { data: calloutRows }] = await Promise.all([
-    sb.from("coins").select("*").eq("mint", mint).single(),
+    sb.from("coins").select(COIN_LIGHT_COLUMNS).eq("mint", mint).single(),
     sb
       .from("callouts")
       .select("*")
@@ -321,7 +329,7 @@ export async function listAllCallouts(): Promise<NativeCallout[]> {
   }
 
   const [{ data: coinRows }, { data: calloutRows }] = await Promise.all([
-    sb.from("coins").select("*"),
+    sb.from("coins").select(COIN_LIGHT_COLUMNS),
     sb.from("callouts").select("*").order("created_at", { ascending: false }).limit(200),
   ]);
   const coinMap = new Map((coinRows ?? []).map((r) => [String(r.mint), mapCoinRow(r)]));

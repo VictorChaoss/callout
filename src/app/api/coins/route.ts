@@ -6,7 +6,11 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const result = await listCoins();
-    return NextResponse.json(result);
+    return NextResponse.json(result, {
+      headers: {
+        "Cache-Control": "public, s-maxage=5, stale-while-revalidate=30",
+      },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to load coins";
     return NextResponse.json({ error: message }, { status: 500 });
