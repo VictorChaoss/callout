@@ -30,7 +30,38 @@ import { settleCurrentRound } from "../src/lib/db/repository";
 const PUMPPORTAL_WS = "wss://pumpportal.fun/api/data";
 const CALLOUT_POLL_MS = 15_000;
 const CRANK_CHECK_MS = 60_000;
-const SOL_PRICE_USD_FALLBACK = 180;
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+
+let cachedSolPriceUsd = 60;
+let lastSolPriceFetch = 0;
+
+async function getLiveSolPriceUsd(): Promise<number> {
+  if (Date.now() - lastSolPriceFetch < 60_000) return cachedSolPriceUsd;
+  lastSolPriceFetch = Date.now();
+  try {
+    const res = await fetch(
+      `https://api.dexscreener.com/latest/dex/tokens/${SOL_MINT}`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        pairs?: Array<{ priceUsd?: string; quoteToken?: { symbol?: string } }>;
+      };
+      const pair = json.pairs?.find(
+        (p) =>
+          p.priceUsd &&
+          (p.quoteToken?.symbol === "USDC" || p.quoteToken?.symbol === "USDT")
+      );
+      const px = Number(pair?.priceUsd ?? 0);
+      if (px > 10 && px < 10_000) {
+        cachedSolPriceUsd = px;
+      }
+    }
+  } catch {
+    // keep last known live SOL price
+  }
+  return cachedSolPriceUsd;
+}
 
 async function getTrackedMints(): Promise<Set<string>> {
   const sb = getSupabaseAdmin();
@@ -140,7 +171,8 @@ function startTradeStream(): void {
 
         if (!msg.mint || !msg.traderPublicKey || !msg.marketCapSol) return;
 
-        const marketCapUsd = Math.round(msg.marketCapSol * SOL_PRICE_USD_FALLBACK);
+        const solPriceUsd = await getLiveSolPriceUsd();
+        const marketCapUsd = Math.round(msg.marketCapSol * solPriceUsd);
         const isBuy = msg.txType === "buy";
         const solAmount = Number(msg.solAmount ?? 0);
 
@@ -148,7 +180,7 @@ function startTradeStream(): void {
         pendingVolumeByMint.set(
           msg.mint,
           (pendingVolumeByMint.get(msg.mint) ?? 0) +
-            Math.round(solAmount * SOL_PRICE_USD_FALLBACK)
+            Math.round(solAmount * solPriceUsd)
         );
         pendingFeeByMint.set(
           msg.mint,
@@ -206,7 +238,8 @@ function startTradeStream(): void {
         const estFeeSol = Number(batchFeeSol.toFixed(6));
 
         if (coinRow) {
-          const graduated = marketCapUsd >= 69_000 || coinRow.phase === "PUMPSWAP";
+          const gradMcUsd = Math.round(415 * solPriceUsd);
+          const graduated = marketCapUsd >= gradMcUsd || coinRow.phase === "PUMPSWAP";
           await sb
             .from("coins")
             .update({
@@ -215,7 +248,7 @@ function startTradeStream(): void {
               phase: graduated ? "PUMPSWAP" : "BONDING_CURVE",
               bonding_curve_progress: graduated
                 ? 100
-                : Math.min(99, Math.round((marketCapUsd / 69_000) * 100)),
+                : Math.min(99, Math.max(0, Math.round(((marketCapUsd - 28 * solPriceUsd) / (gradMcUsd - 28 * solPriceUsd)) * 100))),
               volume_24h: Number(coinRow.volume_24h ?? 0) + batchVolUsd,
               bonding_curve_fees_sol: graduated
                 ? Number(coinRow.bonding_curve_fees_sol ?? 0)

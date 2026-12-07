@@ -251,7 +251,26 @@ export async function createCoinRecord(input: {
     Math.random().toString(36).slice(2, 10);
   const mint = input.mint?.trim() || `${rand.padEnd(36, "x").slice(0, 36)}call`;
   const initBuy = Math.max(0, Number(input.initialBuySol ?? 0));
-  const initialMc = Math.round(5200 + initBuy * 1800);
+  let solPriceUsd = 60;
+  try {
+    const pxRes = await fetch(
+      "https://api.dexscreener.com/latest/dex/tokens/So11111111111111111111111111111111111111112",
+      { signal: AbortSignal.timeout(1500) }
+    );
+    if (pxRes.ok) {
+      const pxJson = (await pxRes.json()) as {
+        pairs?: Array<{ priceUsd?: string; quoteToken?: { symbol?: string } }>;
+      };
+      const pair = pxJson.pairs?.find(
+        (p) => p.priceUsd && (p.quoteToken?.symbol === "USDC" || p.quoteToken?.symbol === "USDT")
+      );
+      const px = Number(pair?.priceUsd ?? 0);
+      if (px > 10 && px < 10_000) solPriceUsd = px;
+    }
+  } catch {
+    // use fallback
+  }
+  const initialMc = Math.round((27.96 + initBuy * 2) * solPriceUsd);
   const roundEndsAt =
     stateRow?.next_settlement_at ??
     new Date(Date.now() + ROUND_DURATION_HOURS * 3_600_000).toISOString();
