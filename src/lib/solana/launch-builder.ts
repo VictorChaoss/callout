@@ -62,7 +62,7 @@ export async function buildAtomicDevLaunchTx(
       denominatedInSol: "true",
       amount: buyAmount,
       slippage: 15,
-      priorityFee: 0.005,
+      priorityFee: 0.008,
       pool: "pump",
     }),
   });

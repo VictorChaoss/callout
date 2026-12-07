@@ -32,6 +32,7 @@ export default function LaunchPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [pendingSig, setPendingSig] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -154,8 +155,10 @@ export default function LaunchPage() {
         setStatusMsg("BROADCASTING TO SOLANA MAINNET...");
       }
 
-      // 3. Poll via HTTP getSignatureStatuses + re-broadcast every 2.5s until confirmed
+      // 3. Poll via HTTP getSignatureStatuses every 600ms + re-broadcast every 2s
+      //    Accepts processed/confirmed/finalized so redirect happens in ~1-3s!
       setStatusMsg("CONFIRMING ON SOLANA (LOCKING CALLER FEE VAULT)...");
+      setPendingSig(sig);
       const deadline = Date.now() + 45_000;
       let lastBroadcast = Date.now();
       let confirmed = false;
@@ -168,19 +171,20 @@ export default function LaunchPage() {
           throw new Error(`Solana tx failed: ${JSON.stringify(st.err)}`);
         }
         if (
+          st?.confirmationStatus === "processed" ||
           st?.confirmationStatus === "confirmed" ||
           st?.confirmationStatus === "finalized"
         ) {
           confirmed = true;
           break;
         }
-        if (signedRaw && Date.now() - lastBroadcast >= 2500) {
+        if (signedRaw && Date.now() - lastBroadcast >= 2000) {
           connection
             .sendRawTransaction(signedRaw, { skipPreflight: true, maxRetries: 0 })
             .catch(() => {});
           lastBroadcast = Date.now();
         }
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((r) => setTimeout(r, 600));
       }
 
       if (!confirmed) {
@@ -448,6 +452,28 @@ export default function LaunchPage() {
             </div>
           )}
         </div>
+
+        {submitting && (
+          <div className="border border-[#14f195]/40 bg-[#14f195]/10 px-4 py-3 font-mono text-[11px] leading-relaxed text-[#14f195]">
+            <div className="font-bold">
+              DO NOT CLOSE OR REFRESH THIS TAB — DEPLOYING ON SOLANA...
+            </div>
+            <div className="mt-1 text-[#c9d1d9]">
+              Confirming your coin on Pump.fun & locking creator fees to the caller vault.
+              Redirecting to your coin page automatically (typically 5–30s).
+            </div>
+            {pendingSig && (
+              <a
+                href={`https://solscan.io/tx/${pendingSig}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1.5 inline-block text-[10px] underline hover:text-white"
+              >
+                VIEW LIVE TX ON SOLSCAN ↗
+              </a>
+            )}
+          </div>
+        )}
 
         {error && (
           <div className="break-all border border-red-500/40 bg-red-500/10 px-4 py-2.5 font-mono text-xs text-red-400">
