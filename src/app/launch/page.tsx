@@ -103,7 +103,32 @@ export default function LaunchPage() {
 
       const fundingSignature = await sendTransaction(fundTx, connection);
       setStatusMsg("CONFIRMING DEPLOY RENT ON SOLANA...");
-      await connection.confirmTransaction(fundingSignature, "confirmed");
+
+      // HTTP poll for funding confirmation (avoids WebSocket 30s timeout)
+      const pollEnd = Date.now() + 45_000;
+      let fundConfirmed = false;
+      while (Date.now() < pollEnd) {
+        const { value } = await connection.getSignatureStatuses([fundingSignature], {
+          searchTransactionHistory: true,
+        });
+        const st = value[0];
+        if (st?.err) {
+          throw new Error("Deploy rent transfer failed on-chain.");
+        }
+        if (
+          st?.confirmationStatus === "confirmed" ||
+          st?.confirmationStatus === "finalized"
+        ) {
+          fundConfirmed = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+      if (!fundConfirmed) {
+        throw new Error(
+          `Funding tx pending (${fundingSignature}). Check Solscan.`
+        );
+      }
 
       // 3. Vault verifies rent, uploads IPFS, deploys on Pump.fun as Creator, & indexes in Supabase
       setStatusMsg("DEPLOYING COIN TO PUMP.FUN (LOCKING CALLER FEE VAULT)...");
@@ -382,7 +407,7 @@ export default function LaunchPage() {
         </div>
 
         {error && (
-          <div className="border border-red-500/40 bg-red-500/10 px-4 py-2.5 font-mono text-xs text-red-400">
+          <div className="break-all border border-red-500/40 bg-red-500/10 px-4 py-2.5 font-mono text-xs text-red-400">
             {error}
           </div>
         )}

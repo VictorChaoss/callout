@@ -86,7 +86,7 @@ export async function deployCoinWithVaultAsCreator(
       denominatedInSol: "true",
       amount: 0,
       slippage: 10,
-      priorityFee: 0.002,
+      priorityFee: 0.005,
       pool: "pump",
     }),
   });
@@ -104,9 +104,35 @@ export async function deployCoinWithVaultAsCreator(
   const connection = getSolanaConnection();
   const createSignature = await connection.sendRawTransaction(tx.serialize(), {
     skipPreflight: false,
-    maxRetries: 3,
+    maxRetries: 5,
   });
-  await connection.confirmTransaction(createSignature, "confirmed");
+
+  // Poll via HTTP getSignatureStatuses (far more reliable than WS confirmTransaction on Vercel)
+  const deadline = Date.now() + 45_000;
+  let confirmed = false;
+  while (Date.now() < deadline) {
+    const { value } = await connection.getSignatureStatuses([createSignature], {
+      searchTransactionHistory: true,
+    });
+    const status = value[0];
+    if (status?.err) {
+      throw new Error(`On-chain create failed: ${JSON.stringify(status.err)}`);
+    }
+    if (
+      status?.confirmationStatus === "confirmed" ||
+      status?.confirmationStatus === "finalized"
+    ) {
+      confirmed = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+
+  if (!confirmed) {
+    throw new Error(
+      `Pump.fun create tx still pending (${createSignature}). Check Solscan.`
+    );
+  }
 
   return {
     mint,
