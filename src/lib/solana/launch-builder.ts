@@ -1,21 +1,15 @@
 import { Keypair, LAMPORTS_PER_SOL, VersionedTransaction } from "@solana/web3.js";
-import { uploadToPumpIpfs } from "./ipfs";
 import { getSolanaConnection, loadVaultAuthority } from "./connection";
 
 export const DEPLOY_FEE_SOL = 0.025; // Covers Pump.fun mint rent + tx priority fee
 
 export interface VaultDeployInput {
+  mintKeypair: Keypair;
+  metadataUri: string;
   creatorWallet: string;
   fundingSignature: string;
   name: string;
   ticker: string;
-  description: string;
-  imageBase64OrUrl?: string;
-  liquidityPair: "SOL" | "USDC" | "CUSTOM";
-  customQuoteMint?: string;
-  twitter?: string;
-  telegram?: string;
-  website?: string;
 }
 
 export interface VaultDeployResult {
@@ -49,14 +43,13 @@ export async function verifyLaunchFundingTx(
   const post = tx.meta?.postBalances?.[vaultIdx] ?? 0;
   const receivedLamports = post - pre;
 
-  // Allow tiny tolerance (0.023 SOL min) for rounding
   return receivedLamports >= Math.floor((DEPLOY_FEE_SOL - 0.002) * LAMPORTS_PER_SOL);
 }
 
 /**
  * Deploys a coin natively on Pump.fun WITH THE PROTOCOL ESCROW VAULT AS CREATOR.
- * Because the Vault is the on-chain Pump.fun creator, 100% of bonding curve + PumpSwap
- * creator fees accrue directly into the Escrow Vault so devs can never divert caller fees.
+ * Uses our own hosted metadataUri (https://www.calloutpad.xyz/api/metadata/<mint>)
+ * since Pump.fun deprecated external calls to pump.fun/api/ipfs.
  */
 export async function deployCoinWithVaultAsCreator(
   input: VaultDeployInput
@@ -67,6 +60,7 @@ export async function deployCoinWithVaultAsCreator(
   }
 
   const vaultAddress = vault.publicKey.toBase58();
+  const mint = input.mintKeypair.publicKey.toBase58();
 
   // 1. Verify dev paid the 0.025 SOL deploy rent to the Escrow Vault
   const funded = await verifyLaunchFundingTx(input.fundingSignature, vaultAddress);
@@ -76,21 +70,7 @@ export async function deployCoinWithVaultAsCreator(
     );
   }
 
-  // 2. Upload metadata + image to Pump.fun IPFS
-  const { metadataUri } = await uploadToPumpIpfs({
-    name: input.name,
-    symbol: input.ticker,
-    description: input.description,
-    imageBase64OrUrl: input.imageBase64OrUrl,
-    twitter: input.twitter,
-    telegram: input.telegram,
-    website: input.website,
-  });
-
-  // 3. Build Pump.fun `create` transaction with VAULT as publicKey (on-chain creator!)
-  const mintKeypair = Keypair.generate();
-  const mint = mintKeypair.publicKey.toBase58();
-
+  // 2. Build Pump.fun `create` transaction with VAULT as publicKey (on-chain creator!)
   const txRes = await fetch("https://pumpportal.fun/api/trade-local", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -100,11 +80,11 @@ export async function deployCoinWithVaultAsCreator(
       tokenMetadata: {
         name: input.name.trim(),
         symbol: input.ticker.trim().toUpperCase(),
-        uri: metadataUri,
+        uri: input.metadataUri,
       },
       mint,
       denominatedInSol: "true",
-      amount: 0, // Dev buys directly from their own wallet if desired so tokens land in their Phantom
+      amount: 0,
       slippage: 10,
       priorityFee: 0.002,
       pool: "pump",
@@ -116,10 +96,10 @@ export async function deployCoinWithVaultAsCreator(
     throw new Error(`PumpPortal create build failed (${txRes.status}): ${errText}`);
   }
 
-  // 4. Sign with [vault, mintKeypair] and broadcast to Helius Mainnet
+  // 3. Sign with [vault, mintKeypair] and broadcast to Helius Mainnet
   const txBytes = new Uint8Array(await txRes.arrayBuffer());
   const tx = VersionedTransaction.deserialize(txBytes);
-  tx.sign([vault, mintKeypair]);
+  tx.sign([vault, input.mintKeypair]);
 
   const connection = getSolanaConnection();
   const createSignature = await connection.sendRawTransaction(tx.serialize(), {
@@ -132,6 +112,6 @@ export async function deployCoinWithVaultAsCreator(
     mint,
     vaultAddress,
     createSignature,
-    metadataUri,
+    metadataUri: input.metadataUri,
   };
 }
