@@ -86,7 +86,7 @@ export async function deployCoinWithVaultAsCreator(
       denominatedInSol: "true",
       amount: 0,
       slippage: 10,
-      priorityFee: 0.005,
+      priorityFee: 0.008,
       pool: "pump",
     }),
   });
@@ -102,13 +102,15 @@ export async function deployCoinWithVaultAsCreator(
   tx.sign([vault, input.mintKeypair]);
 
   const connection = getSolanaConnection();
-  const createSignature = await connection.sendRawTransaction(tx.serialize(), {
+  const rawTx = tx.serialize();
+  const createSignature = await connection.sendRawTransaction(rawTx, {
     skipPreflight: false,
     maxRetries: 5,
   });
 
-  // Poll via HTTP getSignatureStatuses (far more reliable than WS confirmTransaction on Vercel)
+  // Poll via HTTP getSignatureStatuses AND re-broadcast every 2.5s (Solana best practice)
   const deadline = Date.now() + 45_000;
+  let lastBroadcast = Date.now();
   let confirmed = false;
   while (Date.now() < deadline) {
     const { value } = await connection.getSignatureStatuses([createSignature], {
@@ -125,7 +127,13 @@ export async function deployCoinWithVaultAsCreator(
       confirmed = true;
       break;
     }
-    await new Promise((r) => setTimeout(r, 1200));
+    if (Date.now() - lastBroadcast >= 2500) {
+      connection
+        .sendRawTransaction(rawTx, { skipPreflight: true, maxRetries: 0 })
+        .catch(() => {});
+      lastBroadcast = Date.now();
+    }
+    await new Promise((r) => setTimeout(r, 1000));
   }
 
   if (!confirmed) {
