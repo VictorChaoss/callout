@@ -105,9 +105,10 @@ export default function HomePage() {
               Coins launched through <span className="text-white">$CALLOUT</span> deploy
               directly to Pump.fun and{" "}
               <span className="text-white">split creator fees across everyone</span> who
-              calls a verified <span className="text-[#14f195]">2x+</span> every round —
-              with <span className="text-white">2.5× boosts at 5x+</span> and{" "}
-              <span className="text-white">4× boosts at 10x+</span>.
+              calls a verified <span className="text-[#14f195]">2x+</span> every round
+              (2.5× at 5x+, 4× at 10x+). Fees from coins that don&apos;t hit 2x roll back
+              into <span className="text-white">boosting winning coin payouts</span> &amp;{" "}
+              <span className="text-[#14f195]">$CALLOUT</span>.
             </p>
           </div>
 

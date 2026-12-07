@@ -5,8 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, SlidersHorizontal, Upload } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { Keypair, VersionedTransaction } from "@solana/web3.js";
-import bs58 from "bs58";
+import {
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
 import { useActiveWallet } from "@/components/WalletContextProvider";
 import { PLATFORM_TOKEN } from "@/lib/pump/constants";
 
@@ -16,7 +20,7 @@ export default function LaunchPage() {
   const router = useRouter();
   const { activeWallet } = useActiveWallet();
   const { connection } = useConnection();
-  const { signTransaction, connected } = useWallet();
+  const { sendTransaction, connected, publicKey } = useWallet();
 
   const [name, setName] = useState("");
   const [ticker, setTicker] = useState("");
@@ -60,7 +64,7 @@ export default function LaunchPage() {
     setError("");
     setStatusMsg("");
 
-    if (!activeWallet) {
+    if (!connected || !publicKey) {
       setError("CONNECT YOUR SOLANA WALLET FIRST.");
       return;
     }
@@ -75,84 +79,57 @@ export default function LaunchPage() {
 
     setSubmitting(true);
     try {
-      let mint: string | undefined;
-      let vaultAddress: string | undefined;
+      // 1. Fetch Escrow Vault address & deploy rent (0.025 SOL)
+      setStatusMsg("PREPARING VAULT-ROUTED PUMP.FUN DEPLOY...");
+      const cfgRes = await fetch("/api/launch/prepare");
+      const cfg = (await cfgRes.json()) as {
+        vaultAddress: string | null;
+        deployFeeSol: number;
+      };
 
-      // If real Phantom/Solflare wallet is connected, prepare & sign real Pump.fun tx
-      if (connected && signTransaction) {
-        setStatusMsg("UPLOADING METADATA TO PUMP.FUN IPFS...");
-        const prepRes = await fetch("/api/launch/prepare", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            creatorWallet: activeWallet,
-            name,
-            ticker,
-            description,
-            imageUrl: activeImage || undefined,
-            liquidityPair,
-            customQuoteMint: liquidityPair === "CUSTOM" ? customPairMint : undefined,
-            initialBuySol: Math.max(0, parseFloat(initialBuySol) || 0),
-            twitter,
-            telegram,
-            website,
-          }),
-        });
-        const prep = await prepRes.json();
-        if (!prepRes.ok) {
-          throw new Error(prep.error || "FAILED TO PREPARE PUMP.FUN TX");
-        }
-
-        mint = prep.mint;
-        vaultAddress = prep.vaultAddress;
-
-        if (prep.serializedTransactionBase64 && prep.mintSecretBase58) {
-          setStatusMsg("AWAITING WALLET SIGNATURE...");
-          const txBytes = Uint8Array.from(
-            atob(prep.serializedTransactionBase64),
-            (c) => c.charCodeAt(0)
-          );
-          const tx = VersionedTransaction.deserialize(txBytes);
-          const mintKeypair = Keypair.fromSecretKey(
-            bs58.decode(prep.mintSecretBase58)
-          );
-          tx.sign([mintKeypair]);
-          const signedTx = await signTransaction(tx);
-
-          setStatusMsg("BROADCASTING TO SOLANA MAINNET...");
-          const sig = await connection.sendRawTransaction(signedTx.serialize(), {
-            skipPreflight: false,
-            maxRetries: 3,
-          });
-          await connection.confirmTransaction(sig, "confirmed");
-        }
+      if (!cfg.vaultAddress) {
+        throw new Error("PROTOCOL ESCROW VAULT NOT CONFIGURED.");
       }
 
-      setStatusMsg("REGISTERING COIN IN $CALLOUT INDEX...");
-      const res = await fetch("/api/coins", {
+      // 2. Dev sends 0.025 SOL rent to Escrow Vault so Vault creates the coin as on-chain Creator
+      setStatusMsg(`APPROVE ${cfg.deployFeeSol} SOL DEPLOY RENT IN WALLET...`);
+      const fundTx = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: publicKey,
+          toPubkey: new PublicKey(cfg.vaultAddress),
+          lamports: Math.round(cfg.deployFeeSol * LAMPORTS_PER_SOL),
+        })
+      );
+
+      const fundingSignature = await sendTransaction(fundTx, connection);
+      setStatusMsg("CONFIRMING DEPLOY RENT ON SOLANA...");
+      await connection.confirmTransaction(fundingSignature, "confirmed");
+
+      // 3. Vault verifies rent, uploads IPFS, deploys on Pump.fun as Creator, & indexes in Supabase
+      setStatusMsg("DEPLOYING COIN TO PUMP.FUN (LOCKING CALLER FEE VAULT)...");
+      const deployRes = await fetch("/api/launch/prepare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          mint,
-          vaultAddress,
+          creatorWallet: activeWallet,
+          fundingSignature,
           name,
           ticker,
           description,
           imageUrl: activeImage || undefined,
-          quotePair: liquidityPair,
-          quoteMint: liquidityPair === "CUSTOM" ? customPairMint : undefined,
+          liquidityPair,
+          customQuoteMint: liquidityPair === "CUSTOM" ? customPairMint : undefined,
           initialBuySol: Math.max(0, parseFloat(initialBuySol) || 0),
-          creatorWallet: activeWallet,
           twitter,
           telegram,
           website,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "FAILED TO REGISTER COIN");
-        return;
+      const data = await deployRes.json();
+      if (!deployRes.ok) {
+        throw new Error(data.error || "FAILED TO DEPLOY COIN ON PUMP.FUN");
       }
+
       router.push(`/coin/${data.coin.mint}`);
     } catch (err) {
       setError(

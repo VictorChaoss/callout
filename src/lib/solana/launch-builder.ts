@@ -1,63 +1,82 @@
-import { Keypair } from "@solana/web3.js";
-import bs58 from "bs58";
+import { Keypair, LAMPORTS_PER_SOL, VersionedTransaction } from "@solana/web3.js";
 import { uploadToPumpIpfs } from "./ipfs";
-import { loadVaultAuthority } from "./connection";
+import { getSolanaConnection, loadVaultAuthority } from "./connection";
 
-export interface PreparePumpLaunchInput {
+export const DEPLOY_FEE_SOL = 0.025; // Covers Pump.fun mint rent + tx priority fee
+
+export interface VaultDeployInput {
   creatorWallet: string;
+  fundingSignature: string;
   name: string;
   ticker: string;
   description: string;
   imageBase64OrUrl?: string;
   liquidityPair: "SOL" | "USDC" | "CUSTOM";
   customQuoteMint?: string;
-  initialBuySol: number;
-  priorityFeeSol?: number;
   twitter?: string;
   telegram?: string;
   website?: string;
 }
 
-export interface PreparedPumpLaunch {
+export interface VaultDeployResult {
   mint: string;
-  mintSecretBase58: string;
-  metadataUri: string;
   vaultAddress: string;
-  /** Base64-encoded unsigned VersionedTransaction ready for Phantom/Solflare to sign */
-  serializedTransactionBase64: string | null;
-  mode: "mainnet_tx" | "simulation";
+  createSignature: string;
+  metadataUri: string;
 }
 
 /**
- * Prepares a real Pump.fun token creation transaction:
- * 1. Uploads artwork + metadata JSON to Pump.fun IPFS
- * 2. Allocates a fresh mint keypair (or pre-ground `...call` vanity keypair if supplied)
- * 3. Builds the local Pump.fun `create` transaction via PumpPortal's local tx builder
- *    so the deployer signs directly in Phantom/Solflare without exposing private keys.
+ * Verifies that `fundingSignature` actually transferred >= DEPLOY_FEE_SOL
+ * into our Protocol Escrow Vault before the Vault signs & pays for Pump.fun create.
  */
-export async function preparePumpLaunchTransaction(
-  input: PreparePumpLaunchInput
-): Promise<PreparedPumpLaunch> {
-  const mintKeypair = Keypair.generate();
-  const mint = mintKeypair.publicKey.toBase58();
-  const vaultAuthority = loadVaultAuthority();
-  const vaultAddress = vaultAuthority
-    ? vaultAuthority.publicKey.toBase58()
-    : `Vault${mint.slice(0, 32)}`;
+export async function verifyLaunchFundingTx(
+  fundingSignature: string,
+  vaultAddress: string
+): Promise<boolean> {
+  const connection = getSolanaConnection();
+  const tx = await connection.getParsedTransaction(fundingSignature, {
+    commitment: "confirmed",
+    maxSupportedTransactionVersion: 0,
+  });
 
-  // In local/offline mode without RPC configured, return clean simulation metadata
-  if (!process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim()) {
-    return {
-      mint: `${mint.slice(0, 36)}call`,
-      mintSecretBase58: bs58.encode(mintKeypair.secretKey),
-      metadataUri: "",
-      vaultAddress,
-      serializedTransactionBase64: null,
-      mode: "simulation",
-    };
+  if (!tx || tx.meta?.err) return false;
+
+  const keys = tx.transaction.message.accountKeys;
+  const vaultIdx = keys.findIndex((k) => k.pubkey.toBase58() === vaultAddress);
+  if (vaultIdx === -1) return false;
+
+  const pre = tx.meta?.preBalances?.[vaultIdx] ?? 0;
+  const post = tx.meta?.postBalances?.[vaultIdx] ?? 0;
+  const receivedLamports = post - pre;
+
+  // Allow tiny tolerance (0.023 SOL min) for rounding
+  return receivedLamports >= Math.floor((DEPLOY_FEE_SOL - 0.002) * LAMPORTS_PER_SOL);
+}
+
+/**
+ * Deploys a coin natively on Pump.fun WITH THE PROTOCOL ESCROW VAULT AS CREATOR.
+ * Because the Vault is the on-chain Pump.fun creator, 100% of bonding curve + PumpSwap
+ * creator fees accrue directly into the Escrow Vault so devs can never divert caller fees.
+ */
+export async function deployCoinWithVaultAsCreator(
+  input: VaultDeployInput
+): Promise<VaultDeployResult> {
+  const vault = loadVaultAuthority();
+  if (!vault) {
+    throw new Error("Protocol Escrow Vault is not configured on server");
   }
 
-  // 1. Upload metadata to Pump.fun IPFS
+  const vaultAddress = vault.publicKey.toBase58();
+
+  // 1. Verify dev paid the 0.025 SOL deploy rent to the Escrow Vault
+  const funded = await verifyLaunchFundingTx(input.fundingSignature, vaultAddress);
+  if (!funded) {
+    throw new Error(
+      "Deploy funding transaction not confirmed or insufficient SOL sent to Escrow Vault"
+    );
+  }
+
+  // 2. Upload metadata + image to Pump.fun IPFS
   const { metadataUri } = await uploadToPumpIpfs({
     name: input.name,
     symbol: input.ticker,
@@ -68,12 +87,15 @@ export async function preparePumpLaunchTransaction(
     website: input.website,
   });
 
-  // 2. Request unsigned Pump.fun create transaction from PumpPortal local builder
+  // 3. Build Pump.fun `create` transaction with VAULT as publicKey (on-chain creator!)
+  const mintKeypair = Keypair.generate();
+  const mint = mintKeypair.publicKey.toBase58();
+
   const txRes = await fetch("https://pumpportal.fun/api/trade-local", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      publicKey: input.creatorWallet,
+      publicKey: vaultAddress,
       action: "create",
       tokenMetadata: {
         name: input.name.trim(),
@@ -82,26 +104,34 @@ export async function preparePumpLaunchTransaction(
       },
       mint,
       denominatedInSol: "true",
-      amount: Math.max(0, input.initialBuySol),
+      amount: 0, // Dev buys directly from their own wallet if desired so tokens land in their Phantom
       slippage: 10,
-      priorityFee: input.priorityFeeSol ?? 0.002,
+      priorityFee: 0.002,
       pool: "pump",
     }),
   });
 
   if (!txRes.ok) {
     const errText = await txRes.text().catch(() => "");
-    throw new Error(`PumpPortal tx build failed (${txRes.status}): ${errText}`);
+    throw new Error(`PumpPortal create build failed (${txRes.status}): ${errText}`);
   }
 
-  const txBytes = Buffer.from(await txRes.arrayBuffer());
+  // 4. Sign with [vault, mintKeypair] and broadcast to Helius Mainnet
+  const txBytes = new Uint8Array(await txRes.arrayBuffer());
+  const tx = VersionedTransaction.deserialize(txBytes);
+  tx.sign([vault, mintKeypair]);
+
+  const connection = getSolanaConnection();
+  const createSignature = await connection.sendRawTransaction(tx.serialize(), {
+    skipPreflight: false,
+    maxRetries: 3,
+  });
+  await connection.confirmTransaction(createSignature, "confirmed");
 
   return {
     mint,
-    mintSecretBase58: bs58.encode(mintKeypair.secretKey),
-    metadataUri,
     vaultAddress,
-    serializedTransactionBase64: txBytes.toString("base64"),
-    mode: "mainnet_tx",
+    createSignature,
+    metadataUri,
   };
 }

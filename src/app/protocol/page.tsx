@@ -53,9 +53,9 @@ const TIERS = [
   {
     tier: "BELOW 2X",
     condition: "0 VERIFIED 2X+ CALLS",
-    requirement: "TREASURY / SINK",
+    requirement: "REWARD ROLLOVER",
     outcome:
-      "Fees stay in the protocol vault for $CALLOUT buybacks & burns.",
+      "Fees from underperforming coins roll back into supercharging active winning coin reward pools & $CALLOUT buybacks.",
   },
 ];
 
