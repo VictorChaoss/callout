@@ -10,6 +10,7 @@ import {
   PublicKey,
   SystemProgram,
   Transaction,
+  VersionedTransaction,
 } from "@solana/web3.js";
 import { useActiveWallet } from "@/components/WalletContextProvider";
 import { PLATFORM_TOKEN } from "@/lib/pump/constants";
@@ -174,6 +175,48 @@ export default function LaunchPage() {
       const data = await deployRes.json();
       if (!deployRes.ok) {
         throw new Error(data.error || "FAILED TO DEPLOY COIN ON PUMP.FUN");
+      }
+
+      // 4. Optional initial dev buy directly into the dev's own connected wallet
+      const buyAmount = Math.max(0, parseFloat(initialBuySol) || 0);
+      if (buyAmount > 0 && publicKey) {
+        try {
+          setStatusMsg(`APPROVE ${buyAmount} SOL INITIAL BUY IN WALLET...`);
+          const buyRes = await fetch("/api/launch/buy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              publicKey: publicKey.toBase58(),
+              mint: data.coin.mint,
+              amountSol: buyAmount,
+            }),
+          });
+          if (buyRes.ok) {
+            const { txBase64 } = (await buyRes.json()) as { txBase64: string };
+            const raw = Uint8Array.from(atob(txBase64), (c) => c.charCodeAt(0));
+            const buyTx = VersionedTransaction.deserialize(raw);
+            const buySig = await sendTransaction(buyTx, connection);
+            setStatusMsg("CONFIRMING INITIAL BUY ON SOLANA...");
+
+            const buyDeadline = Date.now() + 30_000;
+            while (Date.now() < buyDeadline) {
+              const { value } = await connection.getSignatureStatuses([buySig], {
+                searchTransactionHistory: true,
+              });
+              const st = value[0];
+              if (
+                st?.err ||
+                st?.confirmationStatus === "confirmed" ||
+                st?.confirmationStatus === "finalized"
+              ) {
+                break;
+              }
+              await new Promise((r) => setTimeout(r, 1200));
+            }
+          }
+        } catch {
+          // Coin is already live on Pump.fun even if dev skips/cancels initial buy
+        }
       }
 
       router.push(`/coin/${data.coin.mint}`);
