@@ -105,6 +105,9 @@ function startTradeStream(): void {
 
   let ws: WebSocket;
   let subscribedMints = new Set<string>();
+  const lastDbWriteByMint = new Map<string, number>();
+  const pendingVolumeByMint = new Map<string, number>();
+  const pendingFeeByMint = new Map<string, number>();
 
   const connect = async () => {
     ws = new WebSocket(PUMPPORTAL_WS);
@@ -141,7 +144,30 @@ function startTradeStream(): void {
         const isBuy = msg.txType === "buy";
         const solAmount = Number(msg.solAmount ?? 0);
 
-        // 1. Record trade sample
+        // Accumulate volume & est fees in memory so throttled writes never lose volume
+        pendingVolumeByMint.set(
+          msg.mint,
+          (pendingVolumeByMint.get(msg.mint) ?? 0) +
+            Math.round(solAmount * SOL_PRICE_USD_FALLBACK)
+        );
+        pendingFeeByMint.set(
+          msg.mint,
+          (pendingFeeByMint.get(msg.mint) ?? 0) + Number((solAmount * 0.003).toFixed(6))
+        );
+
+        // Throttle DB writes to max 1 per 2.5s per mint so launch sniper bursts
+        // never lock the `coins` row or exhaust Supabase PostgREST connections.
+        const now = Date.now();
+        const lastWrite = lastDbWriteByMint.get(msg.mint) ?? 0;
+        if (now - lastWrite < 2500) return;
+        lastDbWriteByMint.set(msg.mint, now);
+
+        const batchVolUsd = pendingVolumeByMint.get(msg.mint) ?? 0;
+        const batchFeeSol = pendingFeeByMint.get(msg.mint) ?? 0;
+        pendingVolumeByMint.set(msg.mint, 0);
+        pendingFeeByMint.set(msg.mint, 0);
+
+        // 1. Record throttled price sample
         await sb.from("price_samples").insert({
           mint: msg.mint,
           trader_wallet: msg.traderPublicKey,
@@ -152,13 +178,21 @@ function startTradeStream(): void {
           tx_signature: msg.signature ?? null,
         });
 
-        // 2. Compute 5-minute TWAP
+        // 2. Compute 5-minute TWAP & fetch coin row in parallel
         const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
-        const { data: recentSamples } = await sb
-          .from("price_samples")
-          .select("market_cap")
-          .eq("mint", msg.mint)
-          .gte("created_at", fiveMinAgo);
+        const [{ data: recentSamples }, { data: coinRow }] = await Promise.all([
+          sb
+            .from("price_samples")
+            .select("market_cap")
+            .eq("mint", msg.mint)
+            .gte("created_at", fiveMinAgo)
+            .limit(100),
+          sb
+            .from("coins")
+            .select("bonding_curve_fees_sol, pumpswap_fees_sol, volume_24h, phase")
+            .eq("mint", msg.mint)
+            .single(),
+        ]);
 
         const twap5mMc =
           recentSamples && recentSamples.length > 0
@@ -169,12 +203,7 @@ function startTradeStream(): void {
             : marketCapUsd;
 
         // 3. Update live coin MC & accrued creator fee estimate (~0.30% curve)
-        const estFeeSol = Number((solAmount * 0.003).toFixed(6));
-        const { data: coinRow } = await sb
-          .from("coins")
-          .select("bonding_curve_fees_sol, pumpswap_fees_sol, volume_24h, phase")
-          .eq("mint", msg.mint)
-          .single();
+        const estFeeSol = Number(batchFeeSol.toFixed(6));
 
         if (coinRow) {
           const graduated = marketCapUsd >= 69_000 || coinRow.phase === "PUMPSWAP";
@@ -187,9 +216,7 @@ function startTradeStream(): void {
               bonding_curve_progress: graduated
                 ? 100
                 : Math.min(99, Math.round((marketCapUsd / 69_000) * 100)),
-              volume_24h:
-                Number(coinRow.volume_24h ?? 0) +
-                Math.round(solAmount * SOL_PRICE_USD_FALLBACK),
+              volume_24h: Number(coinRow.volume_24h ?? 0) + batchVolUsd,
               bonding_curve_fees_sol: graduated
                 ? Number(coinRow.bonding_curve_fees_sol ?? 0)
                 : Number((Number(coinRow.bonding_curve_fees_sol ?? 0) + estFeeSol).toFixed(6)),
