@@ -5,13 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, SlidersHorizontal, Upload } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import {
-  LAMPORTS_PER_SOL,
-  PublicKey,
-  SystemProgram,
-  Transaction,
-  VersionedTransaction,
-} from "@solana/web3.js";
+import { VersionedTransaction } from "@solana/web3.js";
 import { useActiveWallet } from "@/components/WalletContextProvider";
 import { PLATFORM_TOKEN } from "@/lib/pump/constants";
 
@@ -21,7 +15,7 @@ export default function LaunchPage() {
   const router = useRouter();
   const { activeWallet } = useActiveWallet();
   const { connection } = useConnection();
-  const { sendTransaction, connected, publicKey } = useWallet();
+  const { sendTransaction, signTransaction, connected, publicKey } = useWallet();
 
   const [name, setName] = useState("");
   const [ticker, setTicker] = useState("");
@@ -100,128 +94,110 @@ export default function LaunchPage() {
     }
 
     setSubmitting(true);
+    let preparedMint: string | null = null;
     try {
-      // 1. Fetch Escrow Vault address & deploy rent (0.025 SOL) + verify DB is healthy
-      setStatusMsg("PREPARING VAULT-ROUTED PUMP.FUN DEPLOY...");
-      const cfgRes = await fetch("/api/launch/prepare", { cache: "no-store" });
-      const cfg = (await cfgRes.json()) as {
-        vaultAddress?: string | null;
-        deployFeeSol?: number;
-        error?: string;
-      };
+      const buyAmount = Math.max(0, parseFloat(initialBuySol) || 0);
 
-      if (!cfgRes.ok || !cfg.vaultAddress || !cfg.deployFeeSol) {
-        throw new Error(cfg.error || "PROTOCOL ESCROW VAULT NOT CONFIGURED.");
-      }
-
-      // 2. Dev sends 0.025 SOL rent to Escrow Vault so Vault creates the coin as on-chain Creator
-      setStatusMsg(`APPROVE ${cfg.deployFeeSol} SOL DEPLOY RENT IN WALLET...`);
-      const fundTx = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: publicKey,
-          toPubkey: new PublicKey(cfg.vaultAddress),
-          lamports: Math.round(cfg.deployFeeSol * LAMPORTS_PER_SOL),
-        })
-      );
-
-      const fundingSignature = await sendTransaction(fundTx, connection);
-      setStatusMsg("CONFIRMING DEPLOY RENT ON SOLANA...");
-
-      // HTTP poll for funding confirmation (avoids WebSocket 30s timeout)
-      const pollEnd = Date.now() + 45_000;
-      let fundConfirmed = false;
-      while (Date.now() < pollEnd) {
-        const { value } = await connection.getSignatureStatuses([fundingSignature], {
-          searchTransactionHistory: true,
-        });
-        const st = value[0];
-        if (st?.err) {
-          throw new Error("Deploy rent transfer failed on-chain.");
-        }
-        if (
-          st?.confirmationStatus === "confirmed" ||
-          st?.confirmationStatus === "finalized"
-        ) {
-          fundConfirmed = true;
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 1200));
-      }
-      if (!fundConfirmed) {
-        throw new Error(
-          `Funding tx pending (${fundingSignature}). Check Solscan.`
-        );
-      }
-
-      // 3. Vault verifies rent, uploads IPFS, deploys on Pump.fun as Creator, & indexes in Supabase
-      setStatusMsg("DEPLOYING COIN TO PUMP.FUN (LOCKING CALLER FEE VAULT)...");
-      const deployRes = await fetch("/api/launch/prepare", {
+      // 1. Pre-register metadata & build 1-click atomic Pump.fun create (+ buy) tx
+      //    with `creator` permanently locked to our Escrow Vault on-chain
+      setStatusMsg("BUILDING ATOMIC PUMP.FUN LAUNCH TX...");
+      const prepRes = await fetch("/api/launch/prepare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          creatorWallet: activeWallet,
-          fundingSignature,
+          creatorWallet: publicKey.toBase58(),
           name,
           ticker,
           description,
           imageUrl: activeImage || undefined,
           liquidityPair,
           customQuoteMint: liquidityPair === "CUSTOM" ? customPairMint : undefined,
-          initialBuySol: Math.max(0, parseFloat(initialBuySol) || 0),
+          initialBuySol: buyAmount,
           twitter,
           telegram,
           website,
         }),
       });
-      const data = await deployRes.json();
-      if (!deployRes.ok) {
-        throw new Error(data.error || "FAILED TO DEPLOY COIN ON PUMP.FUN");
+      const prep = (await prepRes.json()) as {
+        coin?: { mint: string };
+        txBase64?: string;
+        mint?: string;
+        error?: string;
+      };
+      if (!prepRes.ok || !prep.txBase64 || !prep.mint) {
+        throw new Error(prep.error || "FAILED TO PREPARE PUMP.FUN LAUNCH TX");
+      }
+      preparedMint = prep.mint;
+
+      // 2. Single Phantom popup — user signs & deploys atomically from their own wallet
+      //    (0 pre-transfer to vault; $0 lost if tx fails or is cancelled!)
+      setStatusMsg(
+        buyAmount > 0
+          ? `APPROVE LAUNCH + ${buyAmount} SOL BUY IN WALLET...`
+          : "APPROVE PUMP.FUN LAUNCH IN WALLET..."
+      );
+      const rawBytes = Uint8Array.from(atob(prep.txBase64), (c) => c.charCodeAt(0));
+      const tx = VersionedTransaction.deserialize(rawBytes);
+
+      let sig: string;
+      let signedRaw: Uint8Array | null = null;
+      if (signTransaction) {
+        const signedTx = await signTransaction(tx);
+        signedRaw = signedTx.serialize();
+        setStatusMsg("BROADCASTING TO SOLANA MAINNET...");
+        sig = await connection.sendRawTransaction(signedRaw, {
+          skipPreflight: false,
+          maxRetries: 5,
+        });
+      } else {
+        sig = await sendTransaction(tx, connection);
+        setStatusMsg("BROADCASTING TO SOLANA MAINNET...");
       }
 
-      // 4. Optional initial dev buy directly into the dev's own connected wallet
-      const buyAmount = Math.max(0, parseFloat(initialBuySol) || 0);
-      if (buyAmount > 0 && publicKey) {
-        try {
-          setStatusMsg(`APPROVE ${buyAmount} SOL INITIAL BUY IN WALLET...`);
-          const buyRes = await fetch("/api/launch/buy", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              publicKey: publicKey.toBase58(),
-              mint: data.coin.mint,
-              amountSol: buyAmount,
-            }),
-          });
-          if (buyRes.ok) {
-            const { txBase64 } = (await buyRes.json()) as { txBase64: string };
-            const raw = Uint8Array.from(atob(txBase64), (c) => c.charCodeAt(0));
-            const buyTx = VersionedTransaction.deserialize(raw);
-            const buySig = await sendTransaction(buyTx, connection);
-            setStatusMsg("CONFIRMING INITIAL BUY ON SOLANA...");
-
-            const buyDeadline = Date.now() + 30_000;
-            while (Date.now() < buyDeadline) {
-              const { value } = await connection.getSignatureStatuses([buySig], {
-                searchTransactionHistory: true,
-              });
-              const st = value[0];
-              if (
-                st?.err ||
-                st?.confirmationStatus === "confirmed" ||
-                st?.confirmationStatus === "finalized"
-              ) {
-                break;
-              }
-              await new Promise((r) => setTimeout(r, 1200));
-            }
-          }
-        } catch {
-          // Coin is already live on Pump.fun even if dev skips/cancels initial buy
+      // 3. Poll via HTTP getSignatureStatuses + re-broadcast every 2.5s until confirmed
+      setStatusMsg("CONFIRMING ON SOLANA (LOCKING CALLER FEE VAULT)...");
+      const deadline = Date.now() + 45_000;
+      let lastBroadcast = Date.now();
+      let confirmed = false;
+      while (Date.now() < deadline) {
+        const { value } = await connection.getSignatureStatuses([sig], {
+          searchTransactionHistory: true,
+        });
+        const st = value[0];
+        if (st?.err) {
+          throw new Error(`Solana tx failed: ${JSON.stringify(st.err)}`);
         }
+        if (
+          st?.confirmationStatus === "confirmed" ||
+          st?.confirmationStatus === "finalized"
+        ) {
+          confirmed = true;
+          break;
+        }
+        if (signedRaw && Date.now() - lastBroadcast >= 2500) {
+          connection
+            .sendRawTransaction(signedRaw, { skipPreflight: true, maxRetries: 0 })
+            .catch(() => {});
+          lastBroadcast = Date.now();
+        }
+        await new Promise((r) => setTimeout(r, 1000));
       }
 
-      router.push(`/coin/${data.coin.mint}`);
+      if (!confirmed) {
+        throw new Error(
+          `Transaction still pending (${sig}). No funds were sent to any escrow — check Solscan.`
+        );
+      }
+
+      router.push(`/coin/${prep.mint}`);
     } catch (err) {
+      // Clean up pre-registered metadata row if user cancelled or tx failed
+      if (preparedMint && publicKey) {
+        fetch(
+          `/api/launch/prepare?mint=${encodeURIComponent(preparedMint)}&creatorWallet=${encodeURIComponent(publicKey.toBase58())}`,
+          { method: "DELETE" }
+        ).catch(() => {});
+      }
       setError(
         err instanceof Error ? err.message : "NETWORK ERROR WHILE LAUNCHING COIN"
       );

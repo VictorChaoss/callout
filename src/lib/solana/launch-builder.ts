@@ -1,81 +1,57 @@
-import { Keypair, LAMPORTS_PER_SOL, VersionedTransaction } from "@solana/web3.js";
-import { getSolanaConnection, loadVaultAuthority } from "./connection";
+import { Keypair, PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { loadVaultAuthority } from "./connection";
 
-export const DEPLOY_FEE_SOL = 0.025; // Covers Pump.fun mint rent + tx priority fee
+export const PUMP_PROGRAM_ID = new PublicKey(
+  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+);
 
-export interface VaultDeployInput {
+export interface AtomicDevLaunchInput {
+  devWallet: string;
   mintKeypair: Keypair;
   metadataUri: string;
-  creatorWallet: string;
-  fundingSignature: string;
   name: string;
   ticker: string;
+  initialBuySol: number;
 }
 
-export interface VaultDeployResult {
+export interface AtomicDevLaunchResult {
   mint: string;
   vaultAddress: string;
-  createSignature: string;
   metadataUri: string;
+  txBase64: string;
 }
 
 /**
- * Verifies that `fundingSignature` actually transferred >= DEPLOY_FEE_SOL
- * into our Protocol Escrow Vault before the Vault signs & pays for Pump.fun create.
+ * Builds an ATOMIC single-transaction Pump.fun `create` (+ optional `buy`)
+ * where:
+ *  - The dev's own Phantom wallet is the fee payer, signer, and initial buyer
+ *    (ZERO pre-transfer to Escrow Vault; $0 lost if Solana drops the tx!)
+ *  - The on-chain `creator` pubkey inside the Pump.fun `create` instruction
+ *    AND the `creator_vault` PDA in any bundled `buy` instruction are patched
+ *    to our Protocol Escrow Vault (`391984zHozWvFkTvjZjy5qUYX6iRYqGARV6hQyRmhHU7`),
+ *    permanently locking 100% of Pump.fun + PumpSwap creator fees to the Vault!
+ *  - Server partially signs with `mintKeypair` only, returning base64 tx for Phantom.
  */
-export async function verifyLaunchFundingTx(
-  fundingSignature: string,
-  vaultAddress: string
-): Promise<boolean> {
-  const connection = getSolanaConnection();
-  const tx = await connection.getParsedTransaction(fundingSignature, {
-    commitment: "confirmed",
-    maxSupportedTransactionVersion: 0,
-  });
-
-  if (!tx || tx.meta?.err) return false;
-
-  const keys = tx.transaction.message.accountKeys;
-  const vaultIdx = keys.findIndex((k) => k.pubkey.toBase58() === vaultAddress);
-  if (vaultIdx === -1) return false;
-
-  const pre = tx.meta?.preBalances?.[vaultIdx] ?? 0;
-  const post = tx.meta?.postBalances?.[vaultIdx] ?? 0;
-  const receivedLamports = post - pre;
-
-  return receivedLamports >= Math.floor((DEPLOY_FEE_SOL - 0.002) * LAMPORTS_PER_SOL);
-}
-
-/**
- * Deploys a coin natively on Pump.fun WITH THE PROTOCOL ESCROW VAULT AS CREATOR.
- * Uses our own hosted metadataUri (https://www.calloutpad.xyz/api/metadata/<mint>)
- * since Pump.fun deprecated external calls to pump.fun/api/ipfs.
- */
-export async function deployCoinWithVaultAsCreator(
-  input: VaultDeployInput
-): Promise<VaultDeployResult> {
+export async function buildAtomicDevLaunchTx(
+  input: AtomicDevLaunchInput
+): Promise<AtomicDevLaunchResult> {
   const vault = loadVaultAuthority();
   if (!vault) {
     throw new Error("Protocol Escrow Vault is not configured on server");
   }
 
-  const vaultAddress = vault.publicKey.toBase58();
+  const devPubkey = new PublicKey(input.devWallet);
+  const vaultPubkey = vault.publicKey;
+  const vaultAddress = vaultPubkey.toBase58();
   const mint = input.mintKeypair.publicKey.toBase58();
+  const buyAmount = Math.max(0, Number(input.initialBuySol || 0));
 
-  // 1. Verify dev paid the 0.025 SOL deploy rent to the Escrow Vault
-  const funded = await verifyLaunchFundingTx(input.fundingSignature, vaultAddress);
-  if (!funded) {
-    throw new Error(
-      "Deploy funding transaction not confirmed or insufficient SOL sent to Escrow Vault"
-    );
-  }
-
-  // 2. Build Pump.fun `create` transaction with VAULT as publicKey (on-chain creator!)
+  // 1. Ask PumpPortal to build the latest 2026 Pump.fun create (+ optional buy) tx
   const txRes = await fetch("https://pumpportal.fun/api/trade-local", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      publicKey: vaultAddress,
+      publicKey: input.devWallet,
       action: "create",
       tokenMetadata: {
         name: input.name.trim(),
@@ -84,9 +60,9 @@ export async function deployCoinWithVaultAsCreator(
       },
       mint,
       denominatedInSol: "true",
-      amount: 0,
-      slippage: 10,
-      priorityFee: 0.008,
+      amount: buyAmount,
+      slippage: 15,
+      priorityFee: 0.005,
       pool: "pump",
     }),
   });
@@ -96,56 +72,58 @@ export async function deployCoinWithVaultAsCreator(
     throw new Error(`PumpPortal create build failed (${txRes.status}): ${errText}`);
   }
 
-  // 3. Sign with [vault, mintKeypair] and broadcast to Helius Mainnet
   const txBytes = new Uint8Array(await txRes.arrayBuffer());
   const tx = VersionedTransaction.deserialize(txBytes);
-  tx.sign([vault, input.mintKeypair]);
 
-  const connection = getSolanaConnection();
-  const rawTx = tx.serialize();
-  const createSignature = await connection.sendRawTransaction(rawTx, {
-    skipPreflight: false,
-    maxRetries: 5,
-  });
+  // 2. Patch `creator` pubkey inside Pump.fun create instruction data -> Escrow Vault
+  const devBytes = devPubkey.toBuffer();
+  const vaultBytes = vaultPubkey.toBuffer();
+  const keys = tx.message.staticAccountKeys;
 
-  // Poll via HTTP getSignatureStatuses AND re-broadcast every 2.5s (Solana best practice)
-  const deadline = Date.now() + 45_000;
-  let lastBroadcast = Date.now();
-  let confirmed = false;
-  while (Date.now() < deadline) {
-    const { value } = await connection.getSignatureStatuses([createSignature], {
-      searchTransactionHistory: true,
-    });
-    const status = value[0];
-    if (status?.err) {
-      throw new Error(`On-chain create failed: ${JSON.stringify(status.err)}`);
+  let patchedCreator = false;
+  for (const ix of tx.message.compiledInstructions) {
+    const progKey = keys[ix.programIdIndex];
+    if (progKey && progKey.equals(PUMP_PROGRAM_ID)) {
+      const dataBuf = Buffer.from(ix.data);
+      const offset = dataBuf.indexOf(devBytes);
+      if (offset !== -1) {
+        vaultBytes.copy(dataBuf, offset);
+        ix.data = new Uint8Array(dataBuf);
+        patchedCreator = true;
+      }
     }
-    if (
-      status?.confirmationStatus === "confirmed" ||
-      status?.confirmationStatus === "finalized"
-    ) {
-      confirmed = true;
-      break;
-    }
-    if (Date.now() - lastBroadcast >= 2500) {
-      connection
-        .sendRawTransaction(rawTx, { skipPreflight: true, maxRetries: 0 })
-        .catch(() => {});
-      lastBroadcast = Date.now();
-    }
-    await new Promise((r) => setTimeout(r, 1000));
   }
 
-  if (!confirmed) {
+  if (!patchedCreator) {
     throw new Error(
-      `Pump.fun create tx still pending (${createSignature}). Check Solscan.`
+      "Could not lock Escrow Vault as creator in Pump.fun create instruction."
     );
   }
 
+  // 3. Patch `creator_vault` PDA in staticAccountKeys (used when initialBuySol > 0)
+  const [devCreatorVault] = PublicKey.findProgramAddressSync(
+    [Buffer.from("creator-vault"), devBytes],
+    PUMP_PROGRAM_ID
+  );
+  const [escrowCreatorVault] = PublicKey.findProgramAddressSync(
+    [Buffer.from("creator-vault"), vaultBytes],
+    PUMP_PROGRAM_ID
+  );
+
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].equals(devCreatorVault)) {
+      keys[i] = escrowCreatorVault;
+    }
+  }
+
+  // 4. Partially sign with mintKeypair on server; dev's Phantom wallet signs slot [0]
+  tx.sign([input.mintKeypair]);
+
+  const txBase64 = Buffer.from(tx.serialize()).toString("base64");
   return {
     mint,
     vaultAddress,
-    createSignature,
     metadataUri: input.metadataUri,
+    txBase64,
   };
 }
