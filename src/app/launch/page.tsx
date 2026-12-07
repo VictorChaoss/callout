@@ -101,16 +101,17 @@ export default function LaunchPage() {
 
     setSubmitting(true);
     try {
-      // 1. Fetch Escrow Vault address & deploy rent (0.025 SOL)
+      // 1. Fetch Escrow Vault address & deploy rent (0.025 SOL) + verify DB is healthy
       setStatusMsg("PREPARING VAULT-ROUTED PUMP.FUN DEPLOY...");
-      const cfgRes = await fetch("/api/launch/prepare");
+      const cfgRes = await fetch("/api/launch/prepare", { cache: "no-store" });
       const cfg = (await cfgRes.json()) as {
-        vaultAddress: string | null;
-        deployFeeSol: number;
+        vaultAddress?: string | null;
+        deployFeeSol?: number;
+        error?: string;
       };
 
-      if (!cfg.vaultAddress) {
-        throw new Error("PROTOCOL ESCROW VAULT NOT CONFIGURED.");
+      if (!cfgRes.ok || !cfg.vaultAddress || !cfg.deployFeeSol) {
+        throw new Error(cfg.error || "PROTOCOL ESCROW VAULT NOT CONFIGURED.");
       }
 
       // 2. Dev sends 0.025 SOL rent to Escrow Vault so Vault creates the coin as on-chain Creator

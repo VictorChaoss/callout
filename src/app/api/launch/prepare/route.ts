@@ -8,11 +8,38 @@ import {
 import { createCoinRecord } from "@/lib/db/repository";
 import { getSupabaseAdmin } from "@/lib/db/supabase";
 
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/launch/prepare -> returns Escrow Vault pubkey & exact deploy fee (0.025 SOL)
+ * Also runs a fast 4s Supabase health check so a user is never asked to send
+ * 0.025 SOL deploy rent if the database is currently rebooting/unavailable.
  */
 export async function GET() {
   const vault = loadVaultAuthority();
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    try {
+      const check = Promise.race([
+        sb.from("protocol_state").select("current_round").eq("id", 1).single(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Database timeout")), 4000)
+        ),
+      ]);
+      const res = await check;
+      if (res.error) {
+        return NextResponse.json(
+          { error: "Database temporarily unavailable. Please retry in a few seconds." },
+          { status: 503 }
+        );
+      }
+    } catch {
+      return NextResponse.json(
+        { error: "Database is currently rebooting or overloaded. Please retry in a few seconds." },
+        { status: 503 }
+      );
+    }
+  }
   return NextResponse.json({
     vaultAddress: vault ? vault.publicKey.toBase58() : null,
     deployFeeSol: DEPLOY_FEE_SOL,
