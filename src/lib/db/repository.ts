@@ -200,20 +200,17 @@ export async function getCoinDetail(mint: string): Promise<{
     };
   }
 
-  const { data: coinRow } = await sb
-    .from("coins")
-    .select("*")
-    .eq("mint", mint)
-    .single();
+  const [{ data: coinRow }, { data: calloutRows }] = await Promise.all([
+    sb.from("coins").select("*").eq("mint", mint).single(),
+    sb
+      .from("callouts")
+      .select("*")
+      .eq("mint", mint)
+      .order("weight_score", { ascending: false }),
+  ]);
   if (!coinRow) return null;
 
   const coin = mapCoinRow(coinRow);
-  const { data: calloutRows } = await sb
-    .from("callouts")
-    .select("*")
-    .eq("mint", mint)
-    .order("weight_score", { ascending: false });
-
   const coinMap = new Map([[coin.mint, coin]]);
   const callouts = (calloutRows ?? []).map((r) => mapCalloutRow(r, coinMap));
   return {
