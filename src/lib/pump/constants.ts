@@ -40,7 +40,7 @@ export const ANTI_ABUSE = {
 export const PLATFORM_TOKEN = {
   NAME: "CALLOUT",
   TICKER: "CALLOUT",
-  MINT: "CaLL9xK2vR8pN4mW7qT5zJ1yH6bF3dE8uA4sG2nPcall",
+  MINT: "8QYEXFgjDUMDpJy6wGY8CMRiUPbfYmJuVZmVLwfVpump",
 } as const;
 
 export const DEMO_CALLER_WALLET = "7xK9mP4vR2qT8nW5zJ1yH6bF3dE8uA4sG2nP9kL3";
