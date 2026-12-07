@@ -34,14 +34,19 @@ export interface CoinListItem extends Coin {
 // ============================================================================
 
 function mapCoinRow(row: Record<string, unknown>): Coin {
+  const mint = String(row.mint);
   const bcFees = Number(row.bonding_curve_fees_sol ?? 0);
   const psFees = Number(row.pumpswap_fees_sol ?? 0);
+  const rawImage = String(row.image_url ?? "");
+  const imageUrl = rawImage.startsWith("data:")
+    ? `/api/metadata/${mint}/image`
+    : rawImage;
   return {
-    mint: String(row.mint),
+    mint,
     name: String(row.name),
     ticker: String(row.ticker),
     description: String(row.description ?? ""),
-    imageUrl: String(row.image_url ?? ""),
+    imageUrl,
     creatorWallet: String(row.creator_wallet),
     vaultAddress: String(row.vault_address),
     phase: (row.phase as Coin["phase"]) ?? "BONDING_CURVE",

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createCoinRecord, listCoins } from "@/lib/db/repository";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const result = await listCoins();

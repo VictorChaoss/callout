@@ -33,15 +33,41 @@ export default function CoinDetailPage() {
 
   useEffect(() => {
     if (!mint) return;
+    let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch(`/api/coins/${mint}`);
-        if (res.ok) setData(await res.json());
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (cancelled) return;
+          try {
+            const res = await fetch(`/api/coins/${mint}`, { cache: "no-store" });
+            if (res.ok) {
+              const json = await res.json();
+              if (!cancelled) setData(json);
+              return;
+            }
+            if (res.status === 404 && attempt === 0) {
+              await new Promise((r) => setTimeout(r, 1200));
+              continue;
+            }
+            if (res.status >= 500 && attempt < 2) {
+              await new Promise((r) => setTimeout(r, 1200));
+              continue;
+            }
+            break;
+          } catch {
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, 1200));
+            }
+          }
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     load();
+    return () => {
+      cancelled = true;
+    };
   }, [mint]);
 
   useEffect(() => {

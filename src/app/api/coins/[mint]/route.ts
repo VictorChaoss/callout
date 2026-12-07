@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCoinDetail } from "@/lib/db/repository";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
   _req: Request,
   context: { params: Promise<{ mint: string }> }

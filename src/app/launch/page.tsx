@@ -42,17 +42,38 @@ export default function LaunchPage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      setError("IMAGE MUST BE UNDER 4MB.");
+    if (file.size > 8 * 1024 * 1024) {
+      setError("IMAGE MUST BE UNDER 8MB.");
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setUploadedPreview(reader.result);
+      if (typeof reader.result !== "string") return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 256;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          setUploadedPreview(canvas.toDataURL("image/jpeg", 0.82));
+        } else {
+          setUploadedPreview(reader.result as string);
+        }
         setImageUrl("");
         setError("");
-      }
+      };
+      img.onerror = () => {
+        setUploadedPreview(reader.result as string);
+        setImageUrl("");
+        setError("");
+      };
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
