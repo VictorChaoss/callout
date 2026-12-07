@@ -396,6 +396,21 @@ export default function HomePage() {
                           : c.disqualifiedReason ?? "DISQUALIFIED"}
                       </div>
                     </>
+                  ) : c.status === "PAID" && c.claimTx ? (
+                    <>
+                      <div className="text-sm font-bold text-[#14f195]">
+                        PAID {formatSol(c.claimedSol)}
+                      </div>
+                      <a
+                        href={`https://solscan.io/tx/${c.claimTx}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-[10px] text-[#8a949e] underline hover:text-white"
+                      >
+                        SOLSCAN TX ↗
+                      </a>
+                    </>
                   ) : (
                     <>
                       <div

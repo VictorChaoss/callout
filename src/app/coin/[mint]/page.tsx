@@ -295,9 +295,21 @@ export default function CoinDetailPage() {
                             : c.disqualifiedReason}
                         </span>
                       ) : c.status === "PAID" ? (
-                        <span className="border border-white/20 px-2 py-0.5 text-[10px] text-white">
-                          CLAIMED
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="border border-[#14f195]/40 bg-[#14f195]/10 px-2 py-0.5 text-[10px] font-bold text-[#14f195]">
+                            PAID
+                          </span>
+                          {c.claimTx && (
+                            <a
+                              href={`https://solscan.io/tx/${c.claimTx}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[10px] text-[#8a949e] underline hover:text-white"
+                            >
+                              TX ↗
+                            </a>
+                          )}
+                        </div>
                       ) : c.estimatedPayoutSol > 0 ? (
                         <span className="border border-[#14f195]/40 bg-[#14f195]/10 px-2 py-0.5 text-[10px] font-bold text-[#14f195]">
                           QUALIFIED
